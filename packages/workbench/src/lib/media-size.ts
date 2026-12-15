@@ -44,7 +44,11 @@ export const videoRatioOptions = [
 ] as const;
 
 export const VIDEO_SECONDS_MIN = 4;
-export const VIDEO_SECONDS_MAX = 30;
+export const VIDEO_SECONDS_MAX = 60;
+
+export function videoSecondsMinimumForScript(scriptId?: string) {
+    return scriptId === "tela-h3:video" ? 1 : VIDEO_SECONDS_MIN;
+}
 
 export function normalizeMediaScale(value: string | undefined) {
     const scale = String(value || "").trim().toLowerCase();
@@ -113,9 +117,9 @@ export function readMediaDimensions(size: string, scale: string, ratio: string) 
     return parsePixelSize(computed) || { width: 0, height: 0 };
 }
 
-export function clampVideoSeconds(value: string) {
+export function clampVideoSeconds(value: string, minimum = VIDEO_SECONDS_MIN) {
     const seconds = Math.floor(Number(value) || 6);
-    return String(Math.max(VIDEO_SECONDS_MIN, Math.min(VIDEO_SECONDS_MAX, seconds)));
+    return String(Math.max(minimum, Math.min(VIDEO_SECONDS_MAX, seconds)));
 }
 
 export function parseVideoResolution(value: string | undefined) {

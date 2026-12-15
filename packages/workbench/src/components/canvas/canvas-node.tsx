@@ -10,6 +10,7 @@ import { GripHorizontal, Puzzle } from "lucide-react";
 
 import { canvasThemes } from "@workbench/lib/canvas-theme";
 import { getNodeDefinition, getNodePluginId, readNodeResource, useNodeRegistryVersion } from "@workbench/lib/canvas/node-registry";
+import { MediaContent } from "./nodes/media";
 import { buildNodeContext } from "@workbench/lib/canvas/plugin-node-context";
 import { useThemeStore } from "@workbench/stores/use-theme-store";
 import { CanvasNodeType, type CanvasNodeData, type Position } from "@infinite-canvas/shared/canvas/schema/canvas";
@@ -370,6 +371,9 @@ function NodeContent(props: NodeContentRendererProps) {
     if (definition?.Content && props.pluginContext) {
         const Content = definition.Content;
         return <PluginBoundary key={props.node.type} remountOnReset resetKey={definition} pluginId={getNodePluginId(props.node.type)} contributionId={props.node.type} callbackName="Content"><Content ctx={props.pluginContext} /></PluginBoundary>;
+    }
+    if (definition?.useBuiltinPanel && ["image", "video", "audio"].includes(definition.useBuiltinPanel.mode) && props.pluginContext) {
+        return <PluginBoundary key={props.node.type} remountOnReset resetKey={definition} pluginId={getNodePluginId(props.node.type)} contributionId={props.node.type} callbackName="Content"><MediaContent ctx={props.pluginContext} /></PluginBoundary>;
     }
     return <MissingPluginContent theme={props.theme} type={props.node.type} canvas={props.canvas} />;
 }

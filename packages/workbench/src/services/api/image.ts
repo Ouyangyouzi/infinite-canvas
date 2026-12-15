@@ -1,6 +1,6 @@
 import { nanoid } from "nanoid";
 
-import { channelWrites, resolveModelRequestConfig, type AiConfig } from "@workbench/stores/use-config-store";
+import { channelWrites, findGroupModel, resolveModelRequestConfig, type AiConfig } from "@workbench/stores/use-config-store";
 import { callScriptsReady } from "@workbench/stores/use-call-script-store";
 import { models } from "./models/runtime";
 import type { ModelRequestOptions } from "./models/types";
@@ -60,7 +60,10 @@ function resolveRequestSize(size: string) {
 }
 
 export async function requestEdit(config: AiConfig, prompt: string, references: ReferenceImage[], options?: ModelRequestOptions) {
-    return requestGeneration(config, buildImageReferencePromptText(prompt, references), options, references);
+    const selectedModel = config.model || config.imageModel;
+    const scriptId = findGroupModel(config, selectedModel)?.model?.scriptId;
+    const effectivePrompt = scriptId === "moss:image" ? prompt : buildImageReferencePromptText(prompt, references);
+    return requestGeneration(config, effectivePrompt, options, references);
 }
 
 export async function requestGeneration(config: AiConfig, prompt: string, options?: ModelRequestOptions, references: ReferenceImage[] = []) {
@@ -80,6 +83,8 @@ export async function requestGeneration(config: AiConfig, prompt: string, option
             quality: config.quality,
             count: Math.max(1, Math.min(15, Math.floor(Math.abs(Number(config.count)) || 1))),
             background: config.background,
+            workflow: config.imageWorkflow || "auto",
+            mask: config.mossMask || undefined,
         },
     }, options);
     return result.map((dataUrl) => ({ id: nanoid(), dataUrl }));

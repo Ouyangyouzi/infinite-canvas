@@ -27,7 +27,10 @@ export function registerBuiltinNodeTools() {
     ];
     const disposers = tools.map(([id, resolve]) => builtinPlugin.extensions.contribute(nodeTools, {
         id: `builtin:${id}`,
-        value: { resolve: (ctx) => ctx.node.type === CanvasNodeType.Image || ctx.node.type === CanvasNodeType.Video || ctx.node.type === CanvasNodeType.Audio ? null : resolve(ctx) },
+        value: { resolve: (ctx) => {
+            const definition = getNodeDefinition(ctx.node.type);
+            return ctx.node.type === CanvasNodeType.Image || ctx.node.type === CanvasNodeType.Video || ctx.node.type === CanvasNodeType.Audio || definition?.useBuiltinPanel?.mode ? null : resolve(ctx);
+        } },
     }));
     return () => { for (const dispose of disposers) dispose(); };
 }

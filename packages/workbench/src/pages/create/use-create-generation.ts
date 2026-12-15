@@ -11,8 +11,8 @@ import type { VideoGenerationResult, VideoGenerationTask } from "@workbench/serv
 import { storage } from "@workbench/services/storage/runtime";
 import { hasUnverifiedVideoTask, submittingRecords, updateGenerationRecord } from "@workbench/services/generation-records";
 import { registerMediaAsset } from "@workbench/stores/use-asset-store";
-import { boolConfig, channelWrites, getModelConfigIssue, useConfigStore, type AiConfig } from "@workbench/stores/use-config-store";
-import { clampVideoSeconds } from "@workbench/lib/media-size";
+import { boolConfig, channelWrites, findGroupModel, getModelConfigIssue, useConfigStore, type AiConfig } from "@workbench/stores/use-config-store";
+import { clampVideoSeconds, videoSecondsMinimumForScript } from "@workbench/lib/media-size";
 import { normalizeVideoResolutionValue, normalizeVideoSizeValue } from "@workbench/components/video-settings-panel";
 import { workbenchMessageOptions } from "@workbench/components/ui/sonner";
 import type { ReferenceImage } from "@workbench/types/image";
@@ -42,20 +42,22 @@ function applyImageOutcome(log: ImageLog, slotId: string, outcome: ImageOutcome,
 }
 
 function buildVideoConfig(config: AiConfig, model: string): AiConfig {
+    const minimumSeconds = videoSecondsMinimumForScript(findGroupModel(config, model)?.model?.scriptId);
     return {
         ...config, model, videoModel: model,
         size: normalizeVideoSizeValue(config.size),
-        videoSeconds: normalizeVideoSeconds(config.videoSeconds),
+        videoSeconds: normalizeVideoSeconds(config.videoSeconds, minimumSeconds),
         vquality: normalizeResolution(config.vquality),
         videoGenerateAudio: String(boolConfig(config.videoGenerateAudio, true)),
         videoWatermark: String(boolConfig(config.videoWatermark, false)),
         videoMode: config.videoMode === "reference" ? "reference" : "frames",
+        videoPass: config.videoPass === "second" ? "second" : "first",
     };
 }
 
-function normalizeVideoSeconds(value: string) {
+function normalizeVideoSeconds(value: string, minimum: number) {
     if (String(value) === "-1") return "-1";
-    return clampVideoSeconds(value);
+    return clampVideoSeconds(value, minimum);
 }
 
 function normalizeResolution(value: string) {

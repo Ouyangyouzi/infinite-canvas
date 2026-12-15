@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { isValidElementType } from "react-is";
 import { isValidElement, type ElementType } from "react";
-import type { CanvasNodeAppearance, CanvasNodeDefinition, CanvasNodeResource, NodeResourceContribution, NodeToolContribution, ResolvedNodeTool, ModelsCapability, PluginCommand, PluginMenu, PluginMenuItem, PluginPanel, PluginSettings, PluginCanvasSideTab, PluginPage, PluginLayout, PluginNavigation, PluginNavigationItem, PluginAppearance, PluginApplicationAction, PluginApplicationActions } from "./types";
+import type { CanvasNodeAppearance, CanvasNodeDefinition, CanvasNodeResource, NodeResourceContribution, NodeToolContribution, ResolvedNodeTool, ModelsCapability, PluginCommand, PluginMenu, PluginMenuItem, PluginPanel, PluginSettings, PluginCanvasSideTab, PluginPage, PluginLayout, PluginNavigation, PluginNavigationItem, PluginAppearance, PluginApplicationAction, PluginApplicationActions, RegisterModelInput } from "./types";
 import type { CanvasSessionCapability, CanvasSnapshot, CanvasSelection } from "./canvas";
 import { defineCapability, defineHostPoint, defineExtensionPoint } from "./runtime/contracts";
 import type { TasksCapability } from "./types";
@@ -184,6 +184,21 @@ export const models = defineCapability<ModelsCapability>({
     methods: {
         listModels: { input: z.object({ capability: z.enum(modelCapabilities).optional() }).strict(), output: z.array(z.object({ value: z.string(), label: z.string() })) },
         defaultModel: { input: z.object({ capability: z.enum(modelCapabilities) }).strict(), output: z.string() },
+        registerModel: {
+            input: z.object({
+                channelId: z.string().min(1),
+                channelName: z.string().min(1),
+                baseUrl: z.string().url(),
+                groupId: z.string().min(1),
+                groupName: z.string().min(1),
+                apiKey: z.string(),
+                model: z.string().min(1),
+                aliases: z.array(z.string().min(1)).optional(),
+                capability: z.enum(modelCapabilities),
+                scriptId: z.string().min(1),
+            }).strict() as z.ZodType<RegisterModelInput>,
+            output: z.void(),
+        },
         generateImage: {
             input: z.object({ ...generationInput, references: z.array(z.string()).optional(), count: z.number().optional(), size: z.string().optional() }).strict(),
             output: z.object({ images: z.array(z.string()) }),

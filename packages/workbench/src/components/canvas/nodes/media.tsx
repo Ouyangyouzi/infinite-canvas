@@ -6,6 +6,7 @@ import { nodeRetry } from "@infinite-canvas/plugin-sdk/builtin";
 import { CanvasNodeType } from "@infinite-canvas/shared/canvas/schema/canvas";
 import { getPluginErrorMessage } from "@infinite-canvas/shared/plugins";
 import { MediaPlayer } from "@workbench/components/media-player";
+import { getNodeDefinition } from "@workbench/lib/canvas/node-registry";
 import { readNodeResource } from "@workbench/lib/canvas/node-registry";
 
 export function MediaContent({ ctx }: CanvasNodeContentProps) {
@@ -36,7 +37,7 @@ export function MediaContent({ ctx }: CanvasNodeContentProps) {
             </button>
         </div>
     );
-    const video = node.type === CanvasNodeType.Video;
+    const video = node.type === CanvasNodeType.Video || getNodeDefinition(node.type)?.useBuiltinPanel?.mode === "video";
     const resource = readNodeResource(node, "render", ctx.scope);
     if (!resource || (resource.kind !== "video" && resource.kind !== "audio") || !(resource.storageKey || resource.url)) return (
         <div className={`flex h-full w-full flex-col items-center justify-center ${video ? "gap-3" : "gap-2"}`} style={{ color: theme.node.placeholder }}>

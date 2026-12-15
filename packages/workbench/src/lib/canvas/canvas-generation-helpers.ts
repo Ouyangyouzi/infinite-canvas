@@ -9,7 +9,7 @@ import type { ImageAngleParams, ReadonlyCanvasNode } from "@infinite-canvas/plug
 import type { ReferenceImage } from "@workbench/types/image";
 import type { ReferenceAudio, ReferenceVideo } from "@workbench/types/media";
 import { CanvasNodeType, isCanvasTaskBinding, isWebVideoTaskOwner, type CanvasMediaReference, type CanvasNodeData } from "@infinite-canvas/shared/canvas/schema/canvas";
-import { readNodeResource } from "@workbench/lib/canvas/node-registry";
+import { getNodeDefinition, readNodeResource } from "@workbench/lib/canvas/node-registry";
 import type { ScopeBinding } from "@infinite-canvas/plugin-sdk/runtime";
 
 export function imageExtension(dataUrl: string) {
@@ -53,6 +53,8 @@ export function buildGenerationConfig(config: AiConfig, node: ReadonlyCanvasNode
     return {
         ...config,
         model: resolveModelForCapability(config, node?.metadata?.model, mode),
+        imageWorkflow: node?.metadata?.imageWorkflow || config.imageWorkflow || defaultConfig.imageWorkflow,
+        mossMask: node?.metadata?.mossMask ?? config.mossMask ?? defaultConfig.mossMask,
         reasoningEffort: node?.metadata?.reasoningEffort || config.reasoningEffort || defaultConfig.reasoningEffort,
         quality: node?.metadata?.quality || config.quality || defaultConfig.quality,
         size: node?.metadata?.size || (mode === "video" ? config.videoSize : config.size) || defaultConfig.size,
@@ -62,12 +64,20 @@ export function buildGenerationConfig(config: AiConfig, node: ReadonlyCanvasNode
         videoGenerateAudio: node?.metadata?.generateAudio || config.videoGenerateAudio || defaultConfig.videoGenerateAudio,
         videoWatermark: node?.metadata?.watermark || config.videoWatermark || defaultConfig.videoWatermark,
         videoMode: node?.metadata?.videoMode || config.videoMode || defaultConfig.videoMode,
+        videoPass: node?.metadata?.videoPass || legacyVideoPass(node?.metadata?.model) || config.videoPass || defaultConfig.videoPass,
         audioVoice: node?.metadata?.audioVoice || config.audioVoice || defaultConfig.audioVoice,
         audioFormat: node?.metadata?.audioFormat || config.audioFormat || defaultConfig.audioFormat,
         audioSpeed: node?.metadata?.audioSpeed || config.audioSpeed || defaultConfig.audioSpeed,
         audioInstructions: node?.metadata?.audioInstructions || config.audioInstructions || defaultConfig.audioInstructions,
         count: String(node?.metadata?.count || (mode === "image" ? config.canvasImageCount || config.count : config.count) || defaultConfig.count),
     };
+}
+
+export function legacyVideoPass(model: string | undefined) {
+    if (!model) return undefined;
+    if (/二采|two.?pass|2.?pass/i.test(model)) return "second";
+    if (/一采|single.?pass|one.?pass|1.?pass/i.test(model)) return "first";
+    return undefined;
 }
 
 export function hasResumableVideoTask(projectId: string, node: ReadonlyCanvasNode, localMode: boolean) {
@@ -79,7 +89,7 @@ export function resetWebVideoSubmission(node: CanvasNodeData): CanvasNodeData {
     if (!node.metadata?.webVideoSubmissionId) return node;
     const metadata = { ...node.metadata };
     delete metadata.webVideoSubmissionId;
-    if (node.type === CanvasNodeType.Video && !metadata.webVideoTask) {
+    if ((node.type === CanvasNodeType.Video || getNodeDefinition(node.type)?.useBuiltinPanel?.mode === "video") && !metadata.webVideoTask) {
         metadata.status = "error";
         metadata.errorDetails = "未取得视频任务编号，请先核对已提交的生成，再决定是否重新生成。";
     }
@@ -108,7 +118,10 @@ export function resetInterruptedGeneration(nodes: CanvasNodeData[], projectId: s
     }
     return current.map<CanvasNodeData>((node) => {
         if (node.metadata?.status !== "loading" || activeNodes.has(node.id)) return node;
-        const hasResult = (node.type === CanvasNodeType.Image || node.type === CanvasNodeType.Video || node.type === CanvasNodeType.Audio) && hasNodeMedia(node);
+        const panelMode = getNodeDefinition(node.type)?.useBuiltinPanel?.mode;
+        const isMediaNode = node.type === CanvasNodeType.Image || node.type === CanvasNodeType.Video || node.type === CanvasNodeType.Audio
+            || panelMode === "image" || panelMode === "video" || panelMode === "audio";
+        const hasResult = isMediaNode && hasNodeMedia(node);
         return {
             ...node, metadata: {
                 ...node.metadata,
@@ -127,17 +140,29 @@ export function isGenerationCanceled(error: unknown) {
     return error instanceof Error && (error.message === "请求已取消" || error.name === "AbortError" || error.name === "CanceledError");
 }
 
-export function sourceNodeReferenceImages(node: CanvasNodeData | null, binding?: ScopeBinding) {
+export function sourceNodeReferenceImages(node: ReadonlyCanvasNode | null, binding?: ScopeBinding) {
     if (!node) return [];
     const resource = readNodeResource(node, "execute", binding);
-    if (resource?.kind !== "image" || !(resource.storageKey || resource.url)) return [];
+    const imageResource = resource?.kind === "image" ? resource : undefined;
+    const imagePanel = node.type === CanvasNodeType.Image || getNodeDefinition(node.type)?.useBuiltinPanel?.mode === "image";
+    const storageKey = imageResource && (imageResource.storageKey || imageResource.url)
+        ? imageResource.storageKey
+        : imagePanel
+            ? node.metadata?.storageKey
+            : undefined;
+    const url = imageResource && (imageResource.storageKey || imageResource.url)
+        ? imageResource.url
+        : imagePanel
+            ? node.metadata?.content
+            : undefined;
+    if (!storageKey && !url) return [];
     return [
         {
             id: node.id,
             name: `${node.title || node.id}.png`,
             type: node.metadata?.mimeType || "image/png",
-            dataUrl: resource.url,
-            storageKey: resource.storageKey,
+            dataUrl: url,
+            storageKey,
         },
     ];
 }

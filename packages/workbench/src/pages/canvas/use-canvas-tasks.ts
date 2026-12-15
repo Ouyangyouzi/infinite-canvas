@@ -9,6 +9,7 @@ import type { ModelRequestOptions } from "@workbench/services/api/models/types";
 import type { CanvasSession } from "@workbench/lib/canvas/canvas-session";
 import { prepareImage } from "@workbench/lib/canvas/canvas-session-media";
 import { emitPluginEvent } from "@workbench/lib/plugins/runtime";
+import { getNodeDefinition } from "@workbench/lib/canvas/node-registry";
 import { useCanvasStore } from "@workbench/stores/canvas/use-canvas-store";
 
 type Binding = CanvasTaskBinding;
@@ -68,7 +69,9 @@ function updateRecovered(node: CanvasNodeData, binding: Binding, patch: CanvasNo
             metadata.mimeType = image.mimeType;
         } else if (texts) metadata.primaryTextId = primary.id;
     }
-    if (patch.status === "success" && (!binding.slotId || primary?.id === binding.slotId) && patch.naturalWidth && patch.naturalHeight && !meta.freeResize && (node.type === CanvasNodeType.Image || node.type === CanvasNodeType.Video)) {
+    const panelMode = getNodeDefinition(node.type)?.useBuiltinPanel?.mode;
+    const isVisualMedia = node.type === CanvasNodeType.Image || node.type === CanvasNodeType.Video || panelMode === "image" || panelMode === "video";
+    if (patch.status === "success" && (!binding.slotId || primary?.id === binding.slotId) && patch.naturalWidth && patch.naturalHeight && !meta.freeResize && isVisualMedia) {
         const size = fitNodeSize(patch.naturalWidth, patch.naturalHeight, node.width, node.height);
         return { ...node, ...size, position: { x: node.position.x + (node.width - size.width) / 2, y: node.position.y + (node.height - size.height) / 2 }, metadata };
     }

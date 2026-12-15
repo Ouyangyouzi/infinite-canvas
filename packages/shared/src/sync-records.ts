@@ -130,12 +130,12 @@ const record = z.object({
 const config = z.object({ model: text, size: text });
 export const generationRecordSchemas = {
     image: record.extend({
-        config: config.extend({ imageModel: text, quality: text, count: text }),
+        config: config.extend({ imageModel: text, quality: text, count: text, imageWorkflow: text.optional() }),
         successCount: number, failCount: number, imageCount: number, quality: text,
         images: z.array(result.extend({ dataUrl: text.optional() }).transform(portableMedia)),
     }),
     video: record.extend({
-        config: config.extend({ videoModel: text, vquality: text, videoSeconds: text, videoGenerateAudio: text, videoWatermark: text, videoMode: text }),
+        config: config.extend({ videoModel: text, vquality: text, videoSeconds: text, videoGenerateAudio: text, videoWatermark: text, videoMode: text, videoPass: text.optional() }),
         resolution: text, seconds: text, video: result.extend({ url: text.optional() }).transform(portableMedia).optional(),
     }),
     audio: record.extend({

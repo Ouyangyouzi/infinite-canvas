@@ -39,7 +39,7 @@ export function sameCanvasVideoRun(a: CanvasWebVideoTask, b: CanvasWebVideoTask)
         a.id === b.id && a.model === b.model && a.scriptId === b.scriptId && a.script === b.script;
 }
 export function isWebVideoTaskOwner(projectId: string, node: { readonly id: string; readonly type: string }, binding: CanvasWebVideoTask): boolean {
-    return node.type === CanvasNodeType.Video && binding.nodeId === node.id && binding.projectId === projectId;
+    return binding.nodeId === node.id && binding.projectId === projectId;
 }
 export const nodeMetadataSchema = z.object({
     content: z.string().optional(),
@@ -49,6 +49,8 @@ export const nodeMetadataSchema = z.object({
     errorDetails: z.string().optional(),
     fontSize: z.number().optional(),
     generationType: z.enum(["generation", "edit"]).optional(),
+    imageWorkflow: z.string().optional(),
+    mossMask: z.string().optional(),
     model: z.string().optional(),
     reasoningEffort: z.enum(["auto", "low", "medium", "high", "xhigh"]).optional(),
     size: z.string().optional(),
@@ -63,6 +65,7 @@ export const nodeMetadataSchema = z.object({
     generateAudio: z.string().optional(),
     watermark: z.string().optional(),
     videoMode: z.string().optional(),
+    videoPass: z.string().optional(),
     audioVoice: z.string().optional(),
     audioFormat: z.string().optional(),
     audioSpeed: z.string().optional(),

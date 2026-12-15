@@ -13,6 +13,7 @@ export type ChannelModel = {
      * 新增模型时按名称和用途预选脚本；用户可以重新选择。
      */
     scriptId?: string;
+    aliases?: string[];
     agentSettings?: AgentModelSettings;
 };
 
@@ -71,6 +72,7 @@ export const channelsSchema = z.array(z.object({
         id: z.string(), name: z.string(), apiKey: z.string(), hasApiKey: z.boolean().optional(),
         models: z.array(z.object({
             name: z.string(), capability: z.enum(modelCapabilities), scriptId: z.string().optional(),
+            aliases: z.array(z.string()).optional(),
             agentSettings: z.object({ contextWindow: z.number().optional(), reasoningEffort: z.enum(["auto", "low", "medium", "high", "xhigh"]).optional(), autoCompact: z.boolean().optional() }).optional(),
         })),
     })),

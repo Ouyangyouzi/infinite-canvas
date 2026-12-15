@@ -1,0 +1,6 @@
+{
+  "name": "MOSS",
+  "description": "新增 MOSS 图片节点，接入本机 ComfyUI 的文本生图、Base 文本生图、图片编辑和颜色与深度控制工作流。",
+  "version": "1.2.1",
+  "author": "ComfyUI MOSS-Image / Infinite Canvas"
+}

@@ -5,8 +5,9 @@ import { Switch } from "@infinite-canvas/plugin-sdk/ui/switch";
 import { type CanvasTheme } from "@workbench/lib/canvas-theme";
 import { normalizeGenerationOptions, visibleOptions } from "@workbench/lib/generation-options";
 import { computeMediaSize, inferMediaRatio, inferMediaScale, mediaRatioOptions, mediaScaleOptions, parseAspectRatio, readMediaDimensions } from "@workbench/lib/media-size";
+import { MossEditMaskEditor } from "@workbench/components/moss-edit-mask-editor";
 import { ArrowLeftRight } from "lucide-react";
-import type { AiConfig } from "@workbench/stores/use-config-store";
+import { findGroupModel, type AiConfig } from "@workbench/stores/use-config-store";
 
 export const imageQualityOptions = [
     { value: "auto", label: "自动" },
@@ -16,32 +17,69 @@ export const imageQualityOptions = [
     { value: "xhigh", label: "极高" },
     { value: "max", label: "最高" },
 ];
+export const mossQualityOptions = [
+    { value: "auto", label: "自动" },
+    { value: "low", label: "低（15步）" },
+    { value: "medium", label: "中（25步）" },
+    { value: "high", label: "高（40步）" },
+    { value: "max", label: "最高（50步）" },
+];
+const mossQualityValues = new Set(mossQualityOptions.map((option) => option.value));
 const DIMENSION_STEP = 16;
 
 export const imageAspectOptions = mediaRatioOptions.map((item) => ({ value: item.value, label: item.value === "auto" ? "自动" : item.value }));
 export const imageScaleOptions = mediaScaleOptions.map((value) => ({ value, label: value === "auto" ? "自动" : value }));
+const mossWorkflowOptions = [
+    { value: "text", label: "文本生图" },
+    { value: "base-text", label: "Base 文本生图" },
+];
+const mossWorkflowValues = new Set(["auto", "edit", "color-depth", ...mossWorkflowOptions.map((option) => option.value)]);
+
+function selectedImageModel(config: AiConfig) {
+    return [config.model, config.imageModel]
+        .map((model) => findGroupModel(config, model)?.model)
+        .find((model) => model?.capability === "image");
+}
+
+function isMossImageConfig(config: AiConfig) {
+    return selectedImageModel(config)?.scriptId === "moss:image";
+}
+
+export function imageQualityValueForConfig(config: AiConfig) {
+    const quality = config.quality || "auto";
+    return isMossImageConfig(config) && !mossQualityValues.has(quality) ? "auto" : quality;
+}
+
+export function imageQualityLabelForConfig(config: AiConfig) {
+    return imageQualityLabel(imageQualityValueForConfig(config));
+}
 
 type ImageSettingsPanelProps = {
     config: AiConfig;
-    onConfigChange: (key: "quality" | "size" | "count" | "background", value: string) => void;
+    onConfigChange: (key: "quality" | "size" | "count" | "background" | "imageWorkflow" | "mossMask", value: string) => void;
     theme: CanvasTheme;
     showTitle?: boolean;
     className?: string;
+    referenceImageUrl?: string;
     /** 固定宽高比时只保留质量、分辨率与透明背景。 */
     fixedRatio?: string;
 };
 
-export function ImageSettingsPanel({ config, onConfigChange, theme, showTitle = true, fixedRatio, className = "w-[320px] space-y-4 rounded-2xl px-1 py-0.5" }: ImageSettingsPanelProps) {
+export function ImageSettingsPanel({ config, onConfigChange, theme, showTitle = true, fixedRatio, className = "w-[320px] space-y-4 rounded-2xl px-1 py-0.5", referenceImageUrl }: ImageSettingsPanelProps) {
     const [snapDimensionToStep, setSnapDimensionToStep] = useState(true);
-    const quality = config.quality || "auto";
+    const [mossSubmenuOpen, setMossSubmenuOpen] = useState(false);
+    const quality = imageQualityValueForConfig(config);
     const count = Math.max(1, Math.floor(Math.abs(Number(config.count)) || 1));
     const activeSize = config.size || "auto";
     const transparentBackground = config.background === "transparent";
+    const showMossWorkflows = isMossImageConfig(config);
+    const rawImageWorkflow = config.imageWorkflow || "auto";
+    const imageWorkflow = showMossWorkflows && !mossWorkflowValues.has(rawImageWorkflow) ? "text" : rawImageWorkflow;
     const selectedScale = inferMediaScale(activeSize);
     const selectedRatio = inferMediaRatio(activeSize);
     const dimensions = readMediaDimensions(activeSize, selectedScale, selectedRatio);
     const options = normalizeGenerationOptions(config.generationOptions);
-    const qualityList = visibleOptions(options.quality.filter((option) => option.enabled), quality);
+    const qualityList = showMossWorkflows ? mossQualityOptions : visibleOptions(options.quality.filter((option) => option.enabled), quality);
     const scaleList = visibleOptions(options.imageScale.filter((option) => option.enabled), selectedScale);
     const ratioEntries = options.imageRatio.map((option) => ({ ...option, ...(parseAspectRatio(option.value) ?? { width: 0, height: 0 }) }));
     const ratioList = visibleOptions(ratioEntries.filter((option) => option.enabled), selectedRatio)
@@ -70,9 +108,82 @@ export function ImageSettingsPanel({ config, onConfigChange, theme, showTitle = 
             }}
         >
             {showTitle ? <div className="text-lg font-semibold">图像设置</div> : null}
+            {showMossWorkflows ? (
+                <div className="space-y-2.5">
+                    <SettingTitle color={theme.node.muted}>MOSS 工作流</SettingTitle>
+                    <div className="grid grid-cols-2 gap-2.5">
+                        <OptionPill className="w-full" selected={imageWorkflow === "auto"} theme={theme} onClick={() => onConfigChange("imageWorkflow", "auto")}>
+                            自动
+                        </OptionPill>
+                        {mossWorkflowOptions.map((item) => (
+                            <OptionPill key={item.value} className="w-full" selected={imageWorkflow === item.value} theme={theme} onClick={() => onConfigChange("imageWorkflow", item.value)}>
+                                {item.label}
+                            </OptionPill>
+                        ))}
+                        <OptionPill
+                            className="w-full"
+                            selected={imageWorkflow === "edit" || imageWorkflow === "color-depth"}
+                            theme={theme}
+                            onClick={() => setMossSubmenuOpen((open) => !open)}
+                        >
+                            更多功能 {mossSubmenuOpen ? "▴" : "▾"}
+                        </OptionPill>
+                    </div>
+                    <div className="space-y-2">
+                        {mossSubmenuOpen ? (
+                            <div className="space-y-2 rounded-xl border p-2.5" style={{ borderColor: theme.node.stroke }}>
+                                <div className="grid grid-cols-2 gap-2.5">
+                                    <OptionPill
+                                        className="w-full"
+                                        selected={imageWorkflow === "edit"}
+                                        theme={theme}
+                                        onClick={() => {
+                                            onConfigChange("imageWorkflow", "edit");
+                                            setMossSubmenuOpen(false);
+                                        }}
+                                    >
+                                        图片编辑
+                                    </OptionPill>
+                                    <OptionPill
+                                        className="w-full"
+                                        selected={imageWorkflow === "color-depth"}
+                                        theme={theme}
+                                        onClick={() => {
+                                            onConfigChange("imageWorkflow", "color-depth");
+                                            setMossSubmenuOpen(false);
+                                        }}
+                                    >
+                                        颜色与深度控制
+                                    </OptionPill>
+                                </div>
+                                <div className="mt-1.5 text-[11px] leading-4" style={{ color: theme.node.muted }}>
+                                    {imageWorkflow === "edit"
+                                        ? "默认使用当前图片；也可连接其他参考图，并在第一张图上涂抹或框选局部。"
+                                        : imageWorkflow === "color-depth"
+                                            ? "默认使用当前图片；没有当前图片时连接 1 张参考图，自动提取深度并控制生成，输出尺寸跟随参考图。"
+                                            : "图片编辑支持涂抹和框选；颜色与深度控制使用参考图深度约束生成。"}
+                                </div>
+                            </div>
+                        ) : null}
+                        {imageWorkflow === "color-depth" ? (
+                            <div className="text-[11px] leading-4" style={{ color: theme.node.muted }}>
+                                默认使用当前图片；没有当前图片时连接 1 张参考图。自动提取深度，输出尺寸跟随参考图。
+                            </div>
+                        ) : null}
+                    </div>
+                </div>
+            ) : null}
+            {showMossWorkflows && imageWorkflow === "edit" ? (
+                <MossEditMaskEditor
+                    imageUrl={referenceImageUrl}
+                    value={config.mossMask || ""}
+                    onChange={(value) => onConfigChange("mossMask", value)}
+                    theme={theme}
+                />
+            ) : null}
             <div className="space-y-2.5">
                 <SettingTitle color={theme.node.muted}>质量</SettingTitle>
-                <div className="grid grid-cols-3 gap-2.5 @min-[22rem]:grid-cols-6">
+                <div className="flex flex-wrap items-center gap-2">
                     {qualityList.map((item) => (
                         <OptionPill key={item.value} selected={quality === item.value} theme={theme} onClick={() => onConfigChange("quality", item.value)}>
                             {item.label}
@@ -169,11 +280,11 @@ export function imageSizeLabel(size: string) {
     return `${scale} · ${ratio}`;
 }
 
-function OptionPill({ selected, theme, onClick, children }: { selected: boolean; theme: CanvasTheme; onClick: () => void; children: ReactNode }) {
+function OptionPill({ selected, theme, onClick, children, className = "" }: { selected: boolean; theme: CanvasTheme; onClick: () => void; children: ReactNode; className?: string }) {
     return (
         <button
             type="button"
-            className="h-9 cursor-pointer whitespace-nowrap rounded-full border px-2 text-sm transition hover:opacity-80"
+            className={`h-9 cursor-pointer whitespace-nowrap rounded-full border px-2 text-sm transition hover:opacity-80 ${className}`}
             style={{ background: "transparent", borderColor: selected ? theme.node.text : theme.node.stroke, color: theme.node.text }}
             onMouseDown={(event) => event.stopPropagation()}
             onClick={onClick}

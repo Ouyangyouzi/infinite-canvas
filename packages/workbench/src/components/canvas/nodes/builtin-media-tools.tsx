@@ -4,6 +4,7 @@ import { canvasApply, nodeRetry, nodeTools } from "@infinite-canvas/plugin-sdk/b
 import { CanvasNodeType, isWebVideoTaskOwner } from "@infinite-canvas/shared/canvas/schema/canvas";
 import { builtinPlugin } from "@workbench/lib/plugins/registry";
 import { hostActions, runNodeCommand } from "@workbench/lib/canvas/host-actions";
+import { getNodeDefinition } from "@workbench/lib/canvas/node-registry";
 import { hasNodeMedia } from "@workbench/lib/media-source";
 import { models } from "@workbench/services/api/models/runtime";
 
@@ -28,7 +29,13 @@ export function registerBuiltinMediaTools() {
         tools.push(["replace", (ctx) => ({ title: `${hasNodeMedia(ctx.node) ? "替换" : "上传"}${name}`, label: `${hasNodeMedia(ctx.node) ? "替换" : "上传"}${name}`, icon: kind === CanvasNodeType.Audio ? <Music2 className="size-4" /> : <Video className="size-4" />, run: () => hostActions.canvasOpenMediaPicker({ nodeId: ctx.node.id }) })]);
         return tools.map(([id, resolve]) => builtinPlugin.extensions.contribute(nodeTools, {
             id: `builtin:${kind}-${id}`,
-            value: { resolve: (ctx) => ctx.node.type === kind ? resolve(ctx) : null },
+            value: { resolve: (ctx) => {
+                const definition = getNodeDefinition(ctx.node.type);
+                const actual = ctx.node.type === CanvasNodeType.Video || ctx.node.type === CanvasNodeType.Audio
+                    ? ctx.node.type
+                    : definition?.useBuiltinPanel?.mode;
+                return actual === kind ? resolve(ctx) : null;
+            } },
         }));
     });
     return () => { for (const dispose of disposers) dispose(); };

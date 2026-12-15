@@ -18,7 +18,7 @@ export const modelErrorMessages = {
     MODEL_BAD_GATEWAY: "网关错误（502），接口服务暂时不可用，请稍后重试",
     MODEL_BUSY: "服务繁忙（503），请稍后重试",
     MODEL_TIMEOUT: "请求超时，接口长时间没有返回，请稍后重试或更换渠道",
-    MODEL_NETWORK: "Network Error",
+    MODEL_NETWORK: "无法连接模型服务，请确认本机 ComfyUI 等服务已启动，并检查渠道地址和网络后重试。",
     MODEL_TASK_INTERRUPTED: "本地程序已停止，生成结果未确认。请先检查已有结果，再决定是否重新生成。",
     MODEL_TASK_CANCELLED: "已停止等待本次生成。",
     MODEL_TASK_PAUSED: "暂时无法取得视频结果，可以稍后继续查询。",

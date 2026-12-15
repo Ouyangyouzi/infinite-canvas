@@ -10,8 +10,8 @@ import { ModelPicker } from "@workbench/components/model-picker";
 import { VideoSettingsPanel, videoResolutionLabel, videoSecondsLabel, videoSizeLabel } from "@workbench/components/video-settings-panel";
 import { audioFormatLabel, audioSpeedLabel, audioVoiceLabel } from "@workbench/lib/audio-generation";
 import { canvasThemes } from "@workbench/lib/canvas-theme";
-import { selectableModelsByCapability, useConfigStore, type AiConfig } from "@workbench/stores/use-config-store";
-import { clampVideoSeconds, computeMediaSize, computeVideoSize } from "@workbench/lib/media-size";
+import { findGroupModel, selectableModelsByCapability, useConfigStore, type AiConfig } from "@workbench/stores/use-config-store";
+import { clampVideoSeconds, computeMediaSize, computeVideoSize, videoSecondsMinimumForScript } from "@workbench/lib/media-size";
 import { useThemeStore } from "@workbench/stores/use-theme-store";
 import type { CreateAgentItem } from "@workbench/services/create/agent-logs";
 import type { CreateLog } from "@workbench/services/create/logs";
@@ -57,7 +57,11 @@ function draftValues(kind: GenerationKind | null, input: unknown, config: AiConf
         const resolution = typeof raw.resolution === "string" ? raw.resolution : undefined;
         if (resolution) values.vquality = resolution;
         if (typeof raw.ratio === "string" && raw.ratio) values.videoSize = computeVideoSize(resolution ?? "720", raw.ratio);
-        if (typeof raw.seconds === "number" && Number.isFinite(raw.seconds)) values.videoSeconds = clampVideoSeconds(String(raw.seconds));
+        if (typeof raw.seconds === "number" && Number.isFinite(raw.seconds)) {
+            const selectedModel = model || values.videoModel || config.model || config.videoModel;
+            const minimumSeconds = videoSecondsMinimumForScript(findGroupModel(config, selectedModel)?.model?.scriptId);
+            values.videoSeconds = clampVideoSeconds(String(raw.seconds), minimumSeconds);
+        }
         if (typeof raw.generateAudio === "boolean") values.videoGenerateAudio = String(raw.generateAudio);
         if (typeof raw.watermark === "boolean") values.videoWatermark = String(raw.watermark);
         if (raw.mode === "frames" || raw.mode === "reference") values.videoMode = raw.mode;

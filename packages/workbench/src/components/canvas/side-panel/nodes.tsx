@@ -26,6 +26,11 @@ const NODE_TYPE_ICON: Record<string, typeof Square> = {
 const STATUS_COLOR: Record<string, string> = { success: "#22c55e", loading: "#f59e0b", error: "#ef4444", idle: "transparent" };
 const nodeFilters = [["all", "全部"], [CanvasNodeType.Image, "图片"], [CanvasNodeType.Video, "视频"], [CanvasNodeType.Text, "文本"], [CanvasNodeType.Audio, "音频"], [CanvasNodeType.Group, "分组"]] as const;
 
+function nodeKind(node: ReadonlyCanvasNode) {
+    if ([CanvasNodeType.Image, CanvasNodeType.Video, CanvasNodeType.Audio, CanvasNodeType.Text, CanvasNodeType.Group].includes(node.type as CanvasNodeType)) return node.type;
+    return getNodeDefinition(node.type)?.useBuiltinPanel?.mode || node.type;
+}
+
 function nodePreviewText(node: ReadonlyCanvasNode) {
     if (node.type === CanvasNodeType.Text) return node.metadata?.content || node.metadata?.prompt || "";
     return getNodeDefinition(node.type)?.title || node.type;
@@ -52,7 +57,7 @@ export function CanvasNodesTab({ ctx, view }: ComponentProps<PluginCanvasSideTab
     const setNodeViewMode = useCanvasSidePanelStore((state) => state.setNodeViewMode);
     const filtered = useMemo(() => {
         const query = keyword.toLowerCase();
-        return nodes.filter((node) => (typeFilter === "all" || node.type === typeFilter) && (!query || [node.title, node.metadata?.content, node.metadata?.prompt].filter(Boolean).join(" ").toLowerCase().includes(query)));
+        return nodes.filter((node) => (typeFilter === "all" || nodeKind(node) === typeFilter) && (!query || [node.title, node.metadata?.content, node.metadata?.prompt].filter(Boolean).join(" ").toLowerCase().includes(query)));
     }, [nodes, keyword, typeFilter]);
     const treeRows = useMemo(() => {
         const filteredIds = new Set(filtered.map((node) => node.id));
@@ -145,7 +150,7 @@ export function CanvasNodesTab({ ctx, view }: ComponentProps<PluginCanvasSideTab
         <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-3">
             {nodeViewMode === "grid" ? filtered.length ? <div className="grid gap-2 px-1 [grid-template-columns:repeat(auto-fill,minmax(88px,1fr))]">
                 {filtered.map((node) => {
-                    const Icon = NODE_TYPE_ICON[node.type] || FileText;
+                    const Icon = NODE_TYPE_ICON[nodeKind(node)] || FileText;
                     const resource = resources.get(node.id);
                     const preview = resource?.kind === "image" ? previewUrlFor(resource.storageKey) : undefined;
                     const isChecked = checked.has(node.id);
@@ -164,7 +169,7 @@ export function CanvasNodesTab({ ctx, view }: ComponentProps<PluginCanvasSideTab
                 })}
             </div> : <div className="pt-16 text-center text-sm opacity-40">画布暂无节点</div> : treeRows.length ? <div className="space-y-1.5">
                 {treeRows.map(({ node, depth, hasChildren }) => {
-                    const Icon = NODE_TYPE_ICON[node.type] || FileText;
+                    const Icon = NODE_TYPE_ICON[nodeKind(node)] || FileText;
                     const resource = resources.get(node.id);
                     const isImage = resource?.kind === "image";
                     const preview = isImage ? previewUrlFor(resource.storageKey) : undefined;

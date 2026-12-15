@@ -9,6 +9,44 @@ import { callScriptsSaved } from "@workbench/stores/use-call-script-store";
 import type { ModelAdapter, ModelRequestOptions } from "./types";
 import { observeModels } from "./observe";
 
+const TASK_RECONNECT_TIMEOUT_MS = 30000;
+const TASK_RECONNECT_INTERVAL_MS = 500;
+
+function isLocalUnavailable(error: unknown) {
+    return error instanceof ModelExecutionError && error.code === "MODEL_UNAVAILABLE";
+}
+
+function wait(ms: number, signal?: AbortSignal) {
+    return new Promise<void>((resolve, reject) => {
+        if (signal?.aborted) {
+            reject(signal.reason);
+            return;
+        }
+        const timer = setTimeout(() => {
+            signal?.removeEventListener("abort", abort);
+            resolve();
+        }, ms);
+        const abort = () => {
+            clearTimeout(timer);
+            reject(signal?.reason);
+        };
+        signal?.addEventListener("abort", abort, { once: true });
+    });
+}
+
+async function retryLocalUnavailable<T>(action: () => Promise<T>, signal?: AbortSignal): Promise<T> {
+    const deadline = Date.now() + TASK_RECONNECT_TIMEOUT_MS;
+    for (;;) {
+        try {
+            return await action();
+        } catch (error) {
+            signal?.throwIfAborted();
+            if (!isLocalUnavailable(error) || Date.now() >= deadline) throw error;
+            await wait(TASK_RECONNECT_INTERVAL_MS, signal);
+        }
+    }
+}
+
 async function taskRequest(url: string, init: RequestInit) {
     try {
         const response = await fetch(url, init);
@@ -78,7 +116,7 @@ async function waitForChange(task: ModelTask, signal?: AbortSignal) {
 
 const tasks: NonNullable<ModelAdapter["tasks"]> = {
     read(taskId, signal) {
-        return readTaskResponse(`/api/models/task/${encodeURIComponent(taskId)}`, { signal });
+        return retryLocalUnavailable(() => readTaskResponse(`/api/models/task/${encodeURIComponent(taskId)}`, { signal }), signal);
     },
     async wait(taskId, { signal, onText, resume, target, onTerminalFailure } = {}) {
         let snapshot = await tasks.read(taskId, signal);
@@ -101,7 +139,7 @@ const tasks: NonNullable<ModelAdapter["tasks"]> = {
                 if (snapshot.status === "failed" || snapshot.status === "interrupted" || snapshot.status === "cancelled") onTerminalFailure?.(snapshot);
                 throw new ModelExecutionError(snapshot.code!, snapshot.message);
             }
-            snapshot = await waitForChange(snapshot, signal);
+            snapshot = await retryLocalUnavailable(() => waitForChange(snapshot, signal), signal);
         }
     },
     async cancel(taskId, target, signal) {

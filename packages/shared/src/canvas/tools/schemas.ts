@@ -55,6 +55,7 @@ const textNodeSchema = z.object({
 
 const generationOptionsSchema = z.object({
     model: z.string().optional(),
+    imageWorkflow: z.string().optional(),
     size: z.string().optional(),
     quality: z.string().optional(),
     count: z.number().optional(),
@@ -63,6 +64,7 @@ const generationOptionsSchema = z.object({
     generateAudio: z.string().optional(),
     watermark: z.string().optional(),
     videoMode: z.string().optional(),
+    videoPass: z.string().optional(),
     audioVoice: z.string().optional(),
     audioFormat: z.string().optional(),
     audioSpeed: z.string().optional(),

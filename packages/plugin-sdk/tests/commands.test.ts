@@ -90,6 +90,7 @@ test("工作区模型契约无需画布，单对象调用保留本次取消与�
     let receivedSignal: AbortSignal | undefined;
     const implementation: ModelsCapability = {
         listModels: () => [{ value: "configured", label: "已配置模型" }], defaultModel: () => "configured",
+        registerModel: async (input) => { assert.equal(input.scriptId, "example:script"); },
         generateImage: async () => ({ images: ["image"] }), generateVideo: async () => ({ url: "video", mimeType: "video/mp4" }),
         submitVideo: async (input) => { assert.equal(input.workId, task.workId); return { kind: "accepted", handle: task }; },
         generateText: async (input, context) => { receivedSignal = input.signal; assert.equal(context.scope.projectId, undefined); input.onDelta?.("增量"); return { text: input.prompt }; },

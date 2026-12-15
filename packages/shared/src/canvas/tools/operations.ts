@@ -42,6 +42,7 @@ function generationFlowOps(input: Record<string, unknown>, state: CanvasSnapshot
     const metadata = cleanRecord({
         prompt,
         model: input.model,
+        imageWorkflow: input.imageWorkflow,
         size: input.size,
         quality: input.quality,
         ...(mode === "text" ? { textCount: input.count } : { count: input.count }),
@@ -50,6 +51,7 @@ function generationFlowOps(input: Record<string, unknown>, state: CanvasSnapshot
         generateAudio: input.generateAudio,
         watermark: input.watermark,
         videoMode: input.videoMode,
+        videoPass: input.videoPass,
         audioVoice: input.audioVoice,
         audioFormat: input.audioFormat,
         audioSpeed: input.audioSpeed,

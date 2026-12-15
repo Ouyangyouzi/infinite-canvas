@@ -65,7 +65,7 @@ export type ImageModelRequest = {
     call: ModelCall;
     prompt: string;
     images: ModelMediaInput[];
-    options: { size?: string; ratio?: string; resolution?: string; quality?: string; count: number; background?: string };
+    options: { size?: string; ratio?: string; resolution?: string; quality?: string; count: number; background?: string; workflow?: string; mask?: string };
 };
 
 export type TextModelRequest = { call: ModelCall; messages: AiTextMessage[] };
@@ -82,7 +82,7 @@ export type VideoModelRequest = {
     images: ModelMediaInput[];
     videos?: ModelMediaInput[];
     audios?: ModelMediaInput[];
-    options: { seconds: string; size: string | null; resolution: string; ratio: string; generateAudio: boolean; watermark: boolean; mode: "frames" | "reference" };
+    options: { seconds: string; size: string | null; resolution: string; ratio: string; generateAudio: boolean; watermark: boolean; mode: "frames" | "reference"; pass?: string };
 };
 
 export type VideoTaskQuery = { call: ModelCall; taskId: string };

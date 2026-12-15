@@ -1,13 +1,21 @@
 import type { ReadonlyCanvasNode } from "@infinite-canvas/plugin-sdk";
 import { CanvasNodeType } from "@infinite-canvas/shared/canvas/schema/canvas";
 import { registerMediaAsset } from "@workbench/stores/use-asset-store";
+import { getNodeDefinition } from "./node-registry";
 
 /** 画布节点上的媒体文件进入资产库，删除画布或生成记录后资产仍保留。 */
 export async function registerCanvasNodeAsset(node: ReadonlyCanvasNode, source = "画布") {
-    if (node.type !== CanvasNodeType.Image && node.type !== CanvasNodeType.Video && node.type !== CanvasNodeType.Audio) return;
+    const panelMode = getNodeDefinition(node.type)?.useBuiltinPanel?.mode;
+    const kind: "image" | "video" | "audio" | null = node.type === CanvasNodeType.Image || panelMode === "image"
+        ? "image"
+        : node.type === CanvasNodeType.Video || panelMode === "video"
+            ? "video"
+            : node.type === CanvasNodeType.Audio || panelMode === "audio"
+                ? "audio"
+                : null;
+    if (!kind) return;
     const metadata = node.metadata;
     if (!metadata?.storageKey && !metadata?.content) return;
-    const kind = node.type === CanvasNodeType.Image ? "image" as const : node.type === CanvasNodeType.Video ? "video" as const : "audio" as const;
     const fallbackMime = kind === "image" ? "image/png" : kind === "video" ? "video/mp4" : "audio/mpeg";
     const title = node.title?.trim() || (kind === "image" ? "画布图片" : kind === "video" ? "画布视频" : "画布音频");
     const register = (image?: { storageKey?: string; content?: string; naturalWidth?: number; naturalHeight?: number; bytes?: number; mimeType?: string }) => registerMediaAsset({

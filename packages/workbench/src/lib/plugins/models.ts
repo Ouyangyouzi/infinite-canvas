@@ -1,10 +1,11 @@
 import type { GenerateVideoInput, ModelsCapability, ModelCapability, TasksCapability } from "@infinite-canvas/plugin-sdk";
 import type { CapabilityCallContext } from "@infinite-canvas/plugin-sdk/runtime";
 import type { AiTextMessage } from "@infinite-canvas/shared/model-execution";
+import { PluginError } from "@infinite-canvas/shared/plugins";
 import { requestEdit, requestGeneration, requestImageQuestion } from "@workbench/services/api/image";
 import { requestVideoGeneration, storeGeneratedVideo } from "@workbench/services/api/video";
 import { imageToDataUrl } from "@workbench/services/image-storage";
-import { getModelConfigIssue, modelOptionLabel, selectableModelsByCapability, useConfigStore, type AiConfig } from "@workbench/stores/use-config-store";
+import { encodeGroupModel, getModelConfigIssue, modelOptionLabel, normalizeModelOptionValue, selectableModelsByCapability, updateChannels, useConfigStore, type AiConfig } from "@workbench/stores/use-config-store";
 import { buildGenerationConfig } from "@workbench/lib/canvas/canvas-generation-helpers";
 import { capabilityCaller } from "./capability-caller";
 import { openedWorkSignal } from "./project-data";
@@ -95,5 +96,31 @@ export const workspaceModelMethods: ModelsCapability = {
     defaultModel({ capability }, { signal }) {
         signal.throwIfAborted();
         return buildGenerationConfig(useConfigStore.getState().config, undefined, capability).model;
+    },
+    async registerModel(input, context) {
+        const { pluginId } = capabilityCaller(context);
+        if (!input.scriptId.startsWith(`${pluginId}:`)) throw new PluginError("PLUGIN_INVALID");
+        const normalize = (value: string) => value.trim().replace(/\/+$/, "");
+        const current = useConfigStore.getState().config.channels;
+        const channels = structuredClone(current);
+        const existingChannel = channels.find((channel) => channel.id === input.channelId)
+            ?? channels.find((channel) => normalize(channel.baseUrl) === normalize(input.baseUrl));
+        const channel = existingChannel ?? { id: input.channelId, name: input.channelName, baseUrl: input.baseUrl, groups: [] };
+        if (!existingChannel) channels.push(channel);
+        let group = channel.groups.find((item) => item.id === input.groupId);
+        if (!group) {
+            group = { id: input.groupId, name: input.groupName, apiKey: input.apiKey, models: [] };
+            channel.groups.push(group);
+        }
+        const aliases = [...new Set((input.aliases ?? []).map((alias) => alias.trim()).filter((alias) => alias && alias !== input.model))];
+        group.models = group.models.filter((model) => model.name === input.model || model.scriptId !== input.scriptId);
+        const existingModel = group.models.find((model) => model.name === input.model);
+        if (existingModel) Object.assign(existingModel, { capability: input.capability, scriptId: input.scriptId, aliases: aliases.length ? aliases : undefined });
+        else group.models.push({ name: input.model, capability: input.capability, scriptId: input.scriptId, ...(aliases.length ? { aliases } : {}) });
+        await updateChannels(channels);
+        context.signal.throwIfAborted();
+        if (input.capability === "video" && !useConfigStore.getState().config.videoModel) {
+            useConfigStore.getState().updateConfig("videoModel", encodeGroupModel(group.id, input.model));
+        }
     },
 };

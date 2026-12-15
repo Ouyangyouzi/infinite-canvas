@@ -1,0 +1,6 @@
+{
+  "name": "Tela-H3",
+  "description": "新增 Tela-H3 视频节点，接入 ComfyUI-Mie-Tela 的文生视频、首尾帧图生视频和参考生视频，支持一采与二采放大。",
+  "version": "2.1.1",
+  "author": "MieMieeeee / Infinite Canvas"
+}

@@ -1,5 +1,6 @@
 import { NODE_DEFAULT_SIZE } from "@infinite-canvas/shared/canvas/schema/node-specs";
 import { getNodeSpec } from "@workbench/constant/canvas";
+import { getNodeDefinition } from "./node-registry";
 import { nodeSizeFromRatio } from "@workbench/lib/canvas/canvas-node-size";
 import type { AiConfig } from "@workbench/stores/use-config-store";
 import type { UploadedImage } from "@workbench/services/image-storage";
@@ -52,6 +53,8 @@ export function canvasMediaReferences(kind: CanvasMediaReference["kind"], items:
 export function buildImageGenerationMetadata(type: CanvasImageGenerationType, config: AiConfig, count: number, references: ReferenceImage[]): CanvasNodeMetadata {
     return {
         generationType: type,
+        imageWorkflow: config.imageWorkflow,
+        mossMask: config.mossMask,
         model: config.model,
         size: config.size,
         quality: config.quality,
@@ -74,7 +77,10 @@ export function buildAudioGenerationMetadata(config: AiConfig): CanvasNodeMetada
 export function applyNodeConfigPatch(node: CanvasNodeData, patch: Partial<CanvasNodeData["metadata"]>) {
     const safePatch = patch || {};
     const next = { ...node, metadata: { ...node.metadata, ...safePatch } };
-    const spec = node.type === CanvasNodeType.Video ? NODE_DEFAULT_SIZE[CanvasNodeType.Video] : NODE_DEFAULT_SIZE[CanvasNodeType.Image];
+    const panelMode = getNodeDefinition(node.type)?.useBuiltinPanel?.mode;
+    const isImage = node.type === CanvasNodeType.Image || panelMode === "image";
+    const isVideo = node.type === CanvasNodeType.Video || panelMode === "video";
+    const spec = isVideo ? NODE_DEFAULT_SIZE[CanvasNodeType.Video] : NODE_DEFAULT_SIZE[CanvasNodeType.Image];
     const size = typeof safePatch.size === "string" && !(node.metadata?.storageKey || node.metadata?.content) ? nodeSizeFromRatio(safePatch.size, spec.width, spec.height) : null;
-    return size && (node.type === CanvasNodeType.Image || node.type === CanvasNodeType.Video) ? { ...next, ...size, position: { x: node.position.x + node.width / 2 - size.width / 2, y: node.position.y + node.height / 2 - size.height / 2 } } : next;
+    return size && (isImage || isVideo) ? { ...next, ...size, position: { x: node.position.x + node.width / 2 - size.width / 2, y: node.position.y + node.height / 2 - size.height / 2 } } : next;
 }

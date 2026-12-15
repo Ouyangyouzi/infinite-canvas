@@ -23,6 +23,8 @@ export type AiConfig = {
     channels: ModelChannel[];
     model: string;
     imageModel: string;
+    imageWorkflow: string;
+    mossMask: string;
     videoModel: string;
     textModel: string;
     audioModel: string;
@@ -36,6 +38,7 @@ export type AiConfig = {
     videoGenerateAudio: string;
     videoWatermark: string;
     videoMode: string;
+    videoPass: string;
     systemPrompt: string;
     reasoningEffort: ReasoningEffort;
     models: string[];
@@ -63,6 +66,8 @@ export const defaultConfig: AiConfig = {
     channels: [{ id: "default", name: "默认渠道", baseUrl: "", groups: [] }],
     model: "",
     imageModel: "",
+    imageWorkflow: "auto",
+    mossMask: "",
     videoModel: "",
     textModel: "",
     audioModel: "",
@@ -76,6 +81,7 @@ export const defaultConfig: AiConfig = {
     videoGenerateAudio: "true",
     videoWatermark: "false",
     videoMode: "frames",
+    videoPass: "first",
     systemPrompt: "",
     reasoningEffort: "auto",
     models: [],
@@ -119,9 +125,13 @@ export function findGroupModel(config: AiConfig, value: string) {
     const decoded = decodeGroupModel(value);
     if (decoded) {
         const target = findModelGroup(config.channels, decoded.groupId);
-        return target && { ...target, model: target.group.models.find((item) => item.name === decoded.model) };
+        const model = target?.group.models.find((item) => item.name === decoded.model)
+            ?? target?.group.models.find((item) => item.aliases?.includes(decoded.model));
+        return target && model ? { ...target, model } : target && { ...target, model: undefined };
     }
-    const matches = config.channels.flatMap((channel) => channel.groups.flatMap((group) => group.models.filter((model) => model.name === value).map((model) => ({ channel, group, model }))));
+    const matches = config.channels.flatMap((channel) => channel.groups.flatMap((group) => group.models
+        .filter((model) => model.name === value || model.aliases?.includes(value))
+        .map((model) => ({ channel, group, model }))));
     return matches.length === 1 ? matches[0] : undefined;
 }
 
@@ -136,7 +146,7 @@ export function resolveModelForCapability(config: AiConfig, currentModel: string
         const configuredCapability = modelCapabilityOf(config, model);
         // Keep unavailable selections visible so the readiness check blocks the
         // request. Only a known capability switch may choose another model.
-        if (!configuredCapability || configuredCapability === capability) return model;
+        if (!configuredCapability || configuredCapability === capability) return normalizeModelOptionValue(model, config.channels);
     }
     return "";
 }
@@ -241,9 +251,16 @@ export function modelOptionsFromChannels(channels: ModelChannel[]) {
 
 export function normalizeModelOptionValue(value: string | undefined, channels: ModelChannel[]) {
     if (!value) return "";
-    if (decodeGroupModel(value)) return value;
-    const matches = channels.flatMap((channel) => channel.groups.filter((group) => group.models.some((model) => model.name === value)));
-    return matches.length === 1 ? encodeGroupModel(matches[0].id, value) : value;
+    const decoded = decodeGroupModel(value);
+    if (decoded) {
+        const group = channels.flatMap((channel) => channel.groups).find((item) => item.id === decoded.groupId);
+        const model = group?.models.find((item) => item.name === decoded.model || item.aliases?.includes(decoded.model));
+        return model ? encodeGroupModel(group!.id, model.name) : value;
+    }
+    const matches = channels.flatMap((channel) => channel.groups.flatMap((group) => group.models
+        .filter((model) => model.name === value || model.aliases?.includes(value))
+        .map((model) => encodeGroupModel(group.id, model.name))));
+    return matches.length === 1 ? matches[0] : value;
 }
 
 export function resolveModelRequestConfig(config: AiConfig, value: string, requestedScriptId?: string): ModelCall {

@@ -132,6 +132,19 @@ export type GenerateTextResult = {
     text: string;
 };
 
+export type RegisterModelInput = {
+    channelId: string;
+    channelName: string;
+    baseUrl: string;
+    groupId: string;
+    groupName: string;
+    apiKey: string;
+    model: string;
+    aliases?: string[];
+    capability: ModelCapability;
+    scriptId: string;
+};
+
 /** 工作区模型服务；取消信号来自取得能力时的作用域绑定。 */
 export type ModelsCapability = {
     generateImage: (input: GenerateImageInput, context: CapabilityCallContext) => Promise<GenerateImageResult>;
@@ -140,6 +153,7 @@ export type ModelsCapability = {
     generateText: (input: GenerateTextInput, context: CapabilityCallContext) => Promise<GenerateTextResult>;
     listModels: (input: { capability?: ModelCapability }, context: CapabilityCallContext) => ReadonlySnapshot<ModelOption[]>;
     defaultModel: (input: { capability: ModelCapability }, context: CapabilityCallContext) => string;
+    registerModel: (input: RegisterModelInput, context: CapabilityCallContext) => Promise<void>;
 };
 export type PluginModels = CapabilityHandle<ModelsCapability>;
 

@@ -7,6 +7,7 @@ import { PluginError } from "@infinite-canvas/shared/plugins";
 import { readonlySnapshot } from "@infinite-canvas/plugin-sdk/readonly-snapshot";
 import type { CanvasChangeSource } from "@infinite-canvas/plugin-sdk";
 import { storage } from "@workbench/services/storage/runtime";
+import { subscribeStorageConnected } from "@workbench/services/storage/status";
 import { cloneNodeForCopy } from "@workbench/lib/canvas/node-copy";
 import type { CanvasBackgroundMode } from "@workbench/lib/canvas-theme";
 import type { ViewportTransform } from "@workbench/types/canvas";
@@ -523,6 +524,10 @@ export function createCanvasStore(projects: StorageAdapter["projects"], preferen
         },
     }));
     const initialized = store.getState().load();
+    subscribeStorageConnected(() => {
+        if (store.getState().loadError) void store.getState().load().catch(() => undefined);
+        void flushAccepted(undefined, true).catch(() => undefined);
+    });
     projects.subscribe?.((key) => {
         void (async () => {
             await initialized;

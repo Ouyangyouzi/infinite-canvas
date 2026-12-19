@@ -4,6 +4,7 @@ import { storage } from "@workbench/services/storage/runtime";
 import { PluginError } from "@infinite-canvas/shared/plugins";
 import { nanoid } from "nanoid";
 import { createImageThumbnail } from "@workbench/lib/image-thumbnail";
+import { useConfigStore } from "@workbench/stores/use-config-store";
 
 export type UploadedImage = {
     url: string;
@@ -15,7 +16,7 @@ export type UploadedImage = {
 };
 
 const previewUrls = new Map<string, string>();
-const previewLoads = new Map<string, Promise<string | undefined>>();
+const pendingPreviews = new Map<string, Promise<string | undefined>>();
 const previewListeners = new Set<() => void>();
 let previewRevision = 0;
 const IMAGE_DOWNLOAD_TIMEOUT_MS = 10 * 60_000;
@@ -51,7 +52,7 @@ export async function resolveImageInput(input: string | Blob, options?: ImageRea
     }
 }
 
-/** 已保存的图片直接复用原键，其余内容写入新键并同时保存缩略图。 */
+/** 已保存的图片直接复用原键，其余内容写入新键；仅在开启缩略图设置时生成缩略图。 */
 export async function uploadImage(input: string | Blob, options?: ImageReadOptions): Promise<UploadedImage> {
     const result = await resolveImageInput(input, options);
     throwIfAborted(options?.signal);
@@ -59,15 +60,26 @@ export async function uploadImage(input: string | Blob, options?: ImageReadOptio
     const blob = "blob" in result ? result.blob : await readImageBlob(result.storageKey, undefined, options);
     const size = await imageBlobDimensions(blob, options?.signal);
     const storageKey = "storageKey" in result ? result.storageKey : await saveImageBlob(blob);
+    if ("storageKey" in result) await saveImageThumbnailIfEnabled(storageKey, blob);
     return { url: URL.createObjectURL(blob), storageKey, width: size.width, height: size.height, bytes: blob.size, mimeType: blob.type.startsWith("image/") ? blob.type : "" };
 }
 
-/** 图片原件写入新键后不再覆盖；缩略图按同键保存。 */
+/** 图片原件写入新键后不再覆盖；仅在开启缩略图设置时按同键写入缩略图。 */
 export async function saveImageBlob(blob: Blob) {
     const storageKey = `image:${nanoid()}`;
     await storage.images.setItem(storageKey, blob);
-    await createImageThumbnail(blob).then((thumbnail) => thumbnail && storage.previews.setItem(storageKey, thumbnail)).catch((error) => console.error("[images] thumbnail", error));
+    if (useConfigStore.getState().config.generateImageThumbnails) await writeImageThumbnail(storageKey, blob);
     return storageKey;
+}
+
+export async function saveImageThumbnailIfEnabled(storageKey: string, blob: Blob) {
+    if (!useConfigStore.getState().config.generateImageThumbnails) return;
+    if (await storage.previews.getItem<Blob>(storageKey)) return;
+    await writeImageThumbnail(storageKey, blob);
+}
+
+async function writeImageThumbnail(storageKey: string, blob: Blob) {
+    await createImageThumbnail(blob).then((thumbnail) => thumbnail && storage.previews.setItem(storageKey, thumbnail)).catch((error) => console.error("[images] thumbnail", error));
 }
 
 export async function imageBlobDimensions(blob: Blob, signal?: AbortSignal) {
@@ -123,9 +135,13 @@ function loadImageMeta(url: string, options?: ImageReadOptions, timeoutMs = IMAG
             window.clearTimeout(timer);
             image.onload = null;
             image.onerror = null;
+            image.removeAttribute("src");
             reject(abortReason(options!.signal!));
         };
-        const timer = window.setTimeout(() => finish(null), timeoutMs);
+        const timer = window.setTimeout(() => {
+            image.removeAttribute("src");
+            finish(null);
+        }, timeoutMs);
         options?.signal?.addEventListener("abort", abort, { once: true });
         image.onload = () => finish(image.naturalWidth && image.naturalHeight ? { width: image.naturalWidth, height: image.naturalHeight } : null);
         image.onerror = () => finish(null);
@@ -173,32 +189,24 @@ export function readImagePreview(storageKey: string) {
     return storage.previews.getItem<Blob>(storageKey);
 }
 
-/** 读取缩略图；缺失或生成失败时直接显示原图，别处导入的图片也能显示。 */
-export function loadImagePreview(storageKey?: string): Promise<string | undefined> {
+/** 优先读取已生成的缩略图；缺失时直接展示原图，不再补建缩略图。 */
+export function loadImagePreview(storageKey?: string) {
     if (!storageKey) return Promise.resolve(undefined);
     const cached = previewUrls.get(storageKey);
     if (cached) return Promise.resolve(cached);
-    const loading = previewLoads.get(storageKey);
-    if (loading) return loading;
-    let request!: Promise<string | undefined>;
-    request = (async () => {
-        let preview = await storage.previews.getItem<Blob>(storageKey).catch(() => null);
-        if (!preview) {
-            const original = await storage.images.getItem<Blob>(storageKey).catch(() => null);
-            if (!original) return undefined;
-            preview = await createImageThumbnail(original).catch(() => null) ?? original;
-            if (preview !== original) await storage.previews.setItem(storageKey, preview).catch(() => undefined);
-        }
-        const url = URL.createObjectURL(preview);
+    const pending = pendingPreviews.get(storageKey);
+    if (pending) return pending;
+    const task = (async () => {
+        const blob = await storage.previews.getItem<Blob>(storageKey) ?? await storage.images.getItem<Blob>(storageKey);
+        if (!blob) return undefined;
+        const url = previewUrls.get(storageKey) ?? URL.createObjectURL(blob);
         previewUrls.set(storageKey, url);
         previewRevision += 1;
         previewListeners.forEach((listener) => listener());
         return url;
-    })().catch(() => undefined).finally(() => {
-        if (previewLoads.get(storageKey) === request) previewLoads.delete(storageKey);
-    });
-    previewLoads.set(storageKey, request);
-    return request;
+    })().finally(() => { pendingPreviews.delete(storageKey); });
+    pendingPreviews.set(storageKey, task);
+    return task;
 }
 
 export async function imageToDataUrl(image: { url?: string; dataUrl?: string; storageKey?: string }, options?: ImageReadOptions) {

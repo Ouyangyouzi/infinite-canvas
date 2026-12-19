@@ -168,6 +168,14 @@ export function sourceNodeReferenceImages(node: ReadonlyCanvasNode | null, bindi
     ];
 }
 
+/** 未经历过 AI 生成的原始导入/上传图片节点。 */
+export function isStandaloneImportedImage(node: ReadonlyCanvasNode) {
+    return node.type === CanvasNodeType.Image &&
+        hasNodeMedia(node) &&
+        !node.metadata?.generationType &&
+        !node.metadata?.images?.length;
+}
+
 export function isAudioFile(file: File) {
     return file.type.startsWith("audio/") || /\.(mp3|wav)$/i.test(file.name);
 }

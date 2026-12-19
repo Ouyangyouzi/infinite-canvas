@@ -1,5 +1,5 @@
 import axios from "axios";
-import { ModelExecutionError, modelErrorMessages, type ModelErrorCode } from "@infinite-canvas/shared/model-http";
+import { ModelExecutionError, modelErrorMessages, type ModelCancelRequest, type ModelErrorCode } from "@infinite-canvas/shared/model-http";
 import type { CallScript, ModelCapability } from "@infinite-canvas/shared/models";
 import type { ModelExecutionConfig } from "@infinite-canvas/shared/model-execution";
 import { builtinCallScripts } from "./call-scripts/builtin.js";
@@ -9,7 +9,7 @@ import { audioPluginBlob, videoPluginResult, type VideoScriptResult } from "./me
 export type ModelAction = "image" | "audio" | "text" | "video" | "video-query";
 export type SavedCallScripts = { scripts: CallScript[]; removedBuiltinIds: string[]; pluginScripts: CallScript[] };
 export type ModelInputs = Pick<ScriptArgs, "images" | "videos" | "audios" | "messages">;
-export type ModelRun = Pick<ScriptArgs, "prompt" | "options" | "signal" | "onDelta" | "onUpstream"> & {
+export type ModelRun = Pick<ScriptArgs, "prompt" | "options" | "signal" | "onDelta" | "onUpstream" | "onProgress"> & {
     action: ModelAction;
     call: { scriptId: string; script: string };
     config: ModelExecutionConfig;
@@ -17,6 +17,8 @@ export type ModelRun = Pick<ScriptArgs, "prompt" | "options" | "signal" | "onDel
     scripts: SavedCallScripts;
     /** 远端视频任务标识，仅查询时使用。 */
     taskId?: string;
+    /** 当前画布任务标识，供调用脚本关联进度等内部状态。 */
+    modelTaskId?: string;
     /** 校验通过后再读取参考素材。 */
     inputs?: (signal?: AbortSignal) => Promise<ModelInputs>;
 };
@@ -24,7 +26,7 @@ export type ModelResults = {
     image: string[];
     audio: Blob;
     text: string;
-    video: { id: string } | { result: VideoScriptResult };
+    video: { id: string; cancel?: ModelCancelRequest } | { result: VideoScriptResult };
     "video-query": { status: "pending" } | { status: "completed"; result: VideoScriptResult } | { status: "failed"; message?: string };
 };
 
@@ -98,7 +100,9 @@ export async function executeModel<A extends ModelAction>(run: ModelRun & { acti
             signal,
             onDelta,
             onUpstream: run.onUpstream,
+            onProgress: run.onProgress,
             taskId: action === "video-query" ? run.taskId : undefined,
+            modelTaskId: run.modelTaskId,
         }, host);
     } catch (error) {
         if (action === "video-query" && axios.isAxiosError(error) && error.response?.status === 200 && error.response.data?.error) {
@@ -128,7 +132,8 @@ async function normalizeResult(action: ModelAction, result: unknown, run: ModelR
     if (action === "video") {
         if (result && typeof result === "object" && "id" in result) {
             if (typeof result.id !== "string" || !result.id) throw new ModelExecutionError("MODEL_RESULT_MISSING");
-            return { id: result.id };
+            const cancel = normalizeCancelRequest((result as { cancel?: unknown }).cancel);
+            return { id: result.id, ...(cancel ? { cancel } : {}) };
         }
         return { result: videoPluginResult(result) };
     }
@@ -137,4 +142,22 @@ async function normalizeResult(action: ModelAction, result: unknown, run: ModelR
     if (state?.status === "failed") return { status: "failed", message: getModelErrorMessage(state) };
     if (state?.status === "completed") return { status: "completed", result: videoPluginResult(state.result) };
     throw new ModelExecutionError("MODEL_RESULT_MISSING");
+}
+
+function normalizeCancelRequest(value: unknown): ModelCancelRequest | undefined {
+    if (!value || typeof value !== "object") return undefined;
+    const record = value as { url?: unknown; body?: unknown; fallbacks?: unknown };
+    if (typeof record.url !== "string" || !/^https?:\/\//i.test(record.url)) return undefined;
+    const fallbacks = Array.isArray(record.fallbacks) ? record.fallbacks.flatMap((item) => {
+        if (!item || typeof item !== "object") return [];
+        const fallback = item as { url?: unknown; body?: unknown };
+        return typeof fallback.url === "string" && /^https?:\/\//i.test(fallback.url)
+            ? [{ url: fallback.url, ...("body" in fallback ? { body: fallback.body } : {}) }]
+            : [];
+    }) : [];
+    return {
+        url: record.url,
+        ...("body" in record ? { body: record.body } : {}),
+        ...(fallbacks.length ? { fallbacks } : {}),
+    };
 }

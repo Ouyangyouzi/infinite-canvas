@@ -155,7 +155,7 @@ export function CanvasNodesTab({ ctx, view }: ComponentProps<PluginCanvasSideTab
                     const preview = resource?.kind === "image" ? previewUrlFor(resource.storageKey) : undefined;
                     const isChecked = checked.has(node.id);
                     const active = selectMode ? isChecked : selectedNodeIds.has(node.id);
-                    return <button key={node.id} type="button" data-node-item onClick={() => (selectMode ? toggleChecked(node.id) : activateNode(node))} onMouseEnter={() => hoverNode(node.id)} onMouseLeave={(event) => {
+                    return <button key={node.id} type="button" data-node-item data-node-item-id={node.id} onClick={() => (selectMode ? toggleChecked(node.id) : activateNode(node))} onMouseEnter={() => hoverNode(node.id)} onMouseLeave={(event) => {
                         const to = event.relatedTarget as Element | null;
                         if (!to || !to.closest("[data-node-item]")) hoverNode(null);
                     }} className="group relative flex min-w-0 flex-col rounded-lg p-1 text-left transition hover:bg-black/5 dark:hover:bg-white/5" style={active ? { background: theme.toolbar.activeBg } : undefined} title={selectMode ? undefined : "定位到节点"}>
@@ -175,7 +175,7 @@ export function CanvasNodesTab({ ctx, view }: ComponentProps<PluginCanvasSideTab
                     const preview = isImage ? previewUrlFor(resource.storageKey) : undefined;
                     const isChecked = checked.has(node.id);
                     const active = selectMode ? isChecked : selectedNodeIds.has(node.id);
-                    return <div key={node.id} data-node-item className={cn("group relative flex items-center rounded-lg transition", depth && "ml-5", active ? "" : "hover:bg-black/5 dark:hover:bg-white/5")} style={active ? { background: theme.toolbar.activeBg } : undefined} onMouseEnter={() => hoverNode(node.id)} onMouseLeave={(event) => {
+                    return <div key={node.id} data-node-item data-node-item-id={node.id} className={cn("group relative flex items-center rounded-lg transition", depth && "ml-5", active ? "" : "hover:bg-black/5 dark:hover:bg-white/5")} style={active ? { background: theme.toolbar.activeBg } : undefined} onMouseEnter={() => hoverNode(node.id)} onMouseLeave={(event) => {
                         const to = event.relatedTarget as Element | null;
                         if (!to || !to.closest("[data-node-item]")) hoverNode(null);
                     }}>

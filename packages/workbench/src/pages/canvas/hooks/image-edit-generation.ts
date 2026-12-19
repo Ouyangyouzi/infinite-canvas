@@ -38,8 +38,8 @@ type MaskInput = { nodeId: string } & ImageMaskEditParams;
 
 export function createImageEditCommands(generation: ImageEditGeneration) {
     const { session } = generation;
-    const source = (nodeId: string, context: CommandContext) => {
-        context.signal.throwIfAborted();
+    const source = (nodeId: string, context: CommandContext, checkContext = true) => {
+        if (checkContext) context.signal.throwIfAborted();
         if (session.signal.aborted || context.canvas?.projectId !== session.projectId) throw new PluginError("PLUGIN_PROJECT_CHANGED");
         const node = context.canvas.getNodes().find((item) => item.id === nodeId);
         if (!node) throw new PluginError("PLUGIN_NOT_FOUND");
@@ -66,7 +66,7 @@ export function createImageEditCommands(generation: ImageEditGeneration) {
         const size = mask ? { width: node.width, height: node.height } : NODE_DEFAULT_SIZE[CanvasNodeType.Image];
         const controller = new AbortController();
         const { signal } = controller;
-        const parent = AbortSignal.any([context.signal, session.signal, resource.signal]);
+        const parent = AbortSignal.any([session.signal, resource.signal]);
         parent.throwIfAborted();
         const cancel = () => controller.abort(parent.reason);
         parent.addEventListener("abort", cancel, { once: true, signal });
@@ -79,7 +79,7 @@ export function createImageEditCommands(generation: ImageEditGeneration) {
         const checkNodes = () => {
             if (signal.aborted) return;
             try {
-                const current = source(nodeId, context);
+                const current = source(nodeId, context, false);
                 targetLost = created && session.getSnapshot().nodes.find((item) => item.id === childId)?.type !== CanvasNodeType.Image;
                 if (targetLost || current.node.type !== node.type || current.resource.contributionId !== resource.contributionId || current.resource.storageKey !== resource.storageKey || current.resource.url !== resource.url) controller.abort(new PluginError("PLUGIN_NOT_FOUND"));
             } catch (error) { controller.abort(error); }
@@ -107,7 +107,7 @@ export function createImageEditCommands(generation: ImageEditGeneration) {
                 nodes.push({ id: childId, type: CanvasNodeType.Image, title: mask ? mask.prompt.slice(0, 32) || "局部编辑结果" : buildAngleLabel((input as AngleInput).params), position: { x: node.position.x + node.width + 96, y: node.position.y }, width: size.width, height: size.height, metadata: generate ? { prompt, status: "loading", ...generationMetadata } : { prompt } });
                 signal.throwIfAborted();
                 if (generate) {
-                    generation.startGenerationRequest(childId, node.id, childId, controller, context.signal);
+                    generation.startGenerationRequest(childId, node.id, childId, controller);
                     started = true;
                     generation.setRunningNodeId(childId);
                 }

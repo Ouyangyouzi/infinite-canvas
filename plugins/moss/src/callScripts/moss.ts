@@ -77,6 +77,24 @@ function createMain(workflowSet: typeof workflows) {
         }
     }
 
+    // Free ComfyUI's cached models and any resident Mie-Tela video worker before a MOSS run.
+    // A resident Tela worker can hold ~8 GB of VRAM; without this preflight the MOSS text
+    // encoder has to stream weights and a single prompt can take minutes instead of seconds.
+    // ComfyUI's /free endpoint is also hooked by ComfyUI-Mie-Tela to stop its resident workers.
+    async function releaseComfyVram(root: string, utils: any) {
+        try {
+            await utils.request({
+                method: "post",
+                url: `${root}/free`,
+                headers: { "content-type": "application/json" },
+                data: { unload_models: true, free_memory: true },
+                timeout: 60000,
+            });
+        } catch {
+            // Older ComfyUI builds without /free: keep going, the prompt still runs.
+        }
+    }
+
     function nodeErrors(data: Record<string, unknown> | undefined) {
         const groups = data?.node_errors as Record<string, { errors?: Array<{ message?: string; details?: string }> }> | undefined;
         if (!groups) return "";
@@ -130,19 +148,39 @@ function createMain(workflowSet: typeof workflows) {
     }
 
     function configureLatents(workflow: Workflow, mode: WorkflowKey, options: Record<string, unknown>, count: number) {
+        const target = parseSize(options.size);
+        const width = target ? snap16(target.width) : 0;
+        const height = target ? snap16(target.height) : 0;
         if (mode === "edit" || mode === "color-depth") {
             for (const node of Object.values(workflow)) {
-                if (node.class_type === "EmptyFlux2LatentImage" || node.class_type === "EmptyLatentImage") node.inputs.batch_size = count;
+                if (node.class_type === "EmptyFlux2LatentImage" || node.class_type === "EmptyLatentImage") {
+                    node.inputs.batch_size = count;
+                }
+            }
+            if (width && height) {
+                const decodeId = mode === "edit" ? "38" : "9";
+                const saveId = mode === "edit" ? "9" : "85";
+                workflow.moss_output_scale = {
+                    class_type: "ImageScale",
+                    inputs: {
+                        image: [decodeId, 0],
+                        upscale_method: "lanczos",
+                        width,
+                        height,
+                        crop: "center",
+                    },
+                };
+                workflow[saveId].inputs.images = ["moss_output_scale", 0];
             }
             return;
         }
-        const target = parseSize(options.size) || { width: 1024, height: 1024 };
-        const width = snap16(target.width);
-        const height = snap16(target.height);
+        const fallback = { width: 1024, height: 1024 };
+        const outputWidth = width || fallback.width;
+        const outputHeight = height || fallback.height;
         for (const node of Object.values(workflow)) {
             if (node.class_type === "EmptyFlux2LatentImage" || node.class_type === "EmptyLatentImage") {
-                node.inputs.width = width;
-                node.inputs.height = height;
+                node.inputs.width = outputWidth;
+                node.inputs.height = outputHeight;
                 node.inputs.batch_size = count;
             }
         }
@@ -163,6 +201,31 @@ function createMain(workflowSet: typeof workflows) {
             if (["KSampler", "KSamplerAdvanced", "BasicScheduler"].includes(node.class_type)) {
                 node.inputs.steps = steps;
             }
+        }
+    }
+
+    function addSpeedAcceleration(workflow: Workflow) {
+        for (const [nodeId, node] of Object.entries(workflow)) {
+            if (node.class_type !== "KSampler" || !Array.isArray(node.inputs.model)) continue;
+            const steps = Number(node.inputs.steps) || 25;
+            const speedId = `${nodeId}_moss_speed`;
+            workflow[speedId] = {
+                class_type: "TESpeedMoss",
+                inputs: {
+                    model: node.inputs.model,
+                    attention: "default",
+                    step_cache: steps >= 40 ? "te_predictor 2" : "te_predictor",
+                    reuse_threshold: 0.12,
+                    start_percent: 0.2,
+                    end_percent: 0.8,
+                    predictor_error_limit: 0.06,
+                    uncond_cache: false,
+                    verbose: false,
+                },
+            };
+            node.inputs.model = [speedId, 0];
+            node.inputs.sampler_name = "euler";
+            node.inputs.scheduler = "simple";
         }
     }
 
@@ -262,7 +325,7 @@ function createMain(workflowSet: typeof workflows) {
         workflow["55"].inputs.image = uploaded;
     }
 
-    async function submitWorkflow(root: string, workflow: Workflow, utils: any) {
+    async function submitWorkflow(root: string, workflow: Workflow, utils: any, taskId?: string) {
         let response: any;
         try {
             response = await utils.request({
@@ -271,9 +334,12 @@ function createMain(workflowSet: typeof workflows) {
                 headers: { "content-type": "application/json" },
                 data: {
                     prompt: workflow,
-                    client_id: typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
-                        ? crypto.randomUUID()
-                        : `infinite-canvas-moss-${Date.now()}`,
+                    client_id: taskId
+                        ? `ic-${taskId}`
+                        : (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+                            ? crypto.randomUUID()
+                            : `infinite-canvas-moss-${Date.now()}`),
+                    workflow_metadata: { total_nodes: Object.keys(workflow).length },
                 },
                 timeout: 60000,
             });
@@ -287,8 +353,36 @@ function createMain(workflowSet: typeof workflows) {
         return String(response.prompt_id);
     }
 
+    async function cancelComfyPrompt(root: string, promptId: string, utils: any) {
+        const cancelSignal = new AbortController().signal;
+        const cancelled = await utils.request({
+            method: "post",
+            url: `${root}/api/jobs/${encodeURIComponent(promptId)}/cancel`,
+            data: {},
+            signal: cancelSignal,
+            timeout: 30000,
+        }).then(() => true, () => false);
+        if (cancelled) return;
+        await Promise.allSettled([
+            utils.request({
+                method: "post",
+                url: `${root}/queue`,
+                data: { delete: [promptId] },
+                signal: cancelSignal,
+                timeout: 30000,
+            }),
+            utils.request({
+                method: "post",
+                url: `${root}/interrupt`,
+                data: { prompt_id: promptId },
+                signal: cancelSignal,
+                timeout: 30000,
+            }),
+        ]);
+    }
+
     return async function main(params: any) {
-        const { prompt, images = [], options = {}, utils } = params;
+        const { prompt, images = [], options = {}, modelTaskId, utils } = params;
         const root = String(params.baseUrl || "").replace(/\/+$/, "");
         if (!root) throw new Error("请先在渠道设置中填写 ComfyUI 服务地址");
         const promptText = String(prompt || "").trim();
@@ -306,21 +400,36 @@ function createMain(workflowSet: typeof workflows) {
         configureLatents(workflow, mode, options, count);
         configureQuality(workflow, options.quality);
         configureSeeds(workflow);
+        if (String(options.speed || "auto").toLowerCase() !== "off") addSpeedAcceleration(workflow);
         if (mode === "edit") await runEdit(workflow, root, utils, images, options.mask);
         else if (mode === "color-depth") await runColorDepth(workflow, root, utils, images);
 
-        const promptId = await submitWorkflow(root, workflow, utils);
-        const history = await utils.poll(
-            () => utils.request({ method: "get", url: `${root}/history/${encodeURIComponent(promptId)}`, timeout: 30000 }),
-            (data: any) => {
-                const item = data?.[promptId];
-                if (!item) return null;
-                const failure = historyError(item);
-                if (failure) throw new Error(`ComfyUI 执行失败：${failure}`);
-                return historyCompleted(item) ? item : null;
-            },
-            { intervalMs: 1500, timeoutMs: 900000 },
-        );
+        await releaseComfyVram(root, utils);
+        const promptId = await submitWorkflow(root, workflow, utils, typeof modelTaskId === "string" ? modelTaskId : undefined);
+        const signal = params.signal as AbortSignal | undefined;
+        let cancelRequest: Promise<void> | undefined;
+        const cancel = () => {
+            cancelRequest ??= cancelComfyPrompt(root, promptId, utils);
+        };
+        signal?.addEventListener("abort", cancel, { once: true });
+        if (signal?.aborted) cancel();
+        let history: any;
+        try {
+            history = await utils.poll(
+                () => utils.request({ method: "get", url: `${root}/history/${encodeURIComponent(promptId)}`, timeout: 30000 }),
+                (data: any) => {
+                    const item = data?.[promptId];
+                    if (!item) return null;
+                    const failure = historyError(item);
+                    if (failure) throw new Error(`ComfyUI 执行失败：${failure}`);
+                    return historyCompleted(item) ? item : null;
+                },
+                { intervalMs: 1500, timeoutMs: 900000 },
+            );
+        } finally {
+            signal?.removeEventListener("abort", cancel);
+            if (cancelRequest) await cancelRequest;
+        }
         const files = collectImages(history).slice(0, count);
         if (!files.length) throw new Error("ComfyUI 已执行完成，但没有找到输出图片");
 

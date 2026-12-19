@@ -1,6 +1,6 @@
 {
   "name": "Tela-H3",
-  "description": "新增 Tela-H3 视频节点，接入 ComfyUI-Mie-Tela 的文生视频、首尾帧图生视频和参考生视频，支持一采与二采放大。",
-  "version": "2.1.1",
+  "description": "Tela-H3 video node for Infinite Canvas, upgraded to official ComfyUI-Mie-Tela V2 workflows. Supports text-to-video, first/last-frame image-to-video, reference-to-video, one-pass and two-pass upscale.",
+  "version": "2.4.5",
   "author": "MieMieeeee / Infinite Canvas"
 }

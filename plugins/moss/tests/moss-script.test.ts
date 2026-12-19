@@ -27,6 +27,8 @@ function mockUtils() {
         async request(config: Record<string, any>) {
             requests.push(config);
             if (config.url.endsWith("/system_stats")) return {};
+            if (config.url.endsWith("/free")) return {};
+            if (config.url.includes("/api/jobs/") && config.url.endsWith("/cancel")) return { cancelled: true };
             if (config.url.endsWith("/upload/image")) {
                 uploads += 1;
                 const file = config.data.get("image") as File;
@@ -86,6 +88,50 @@ test("自动模式有参考图使用 MOSS-Image 图片编辑", async () => {
     assert.equal(workflow["moss_mask_to_mask"].inputs.channel, "red");
     assert.deepEqual(workflow["moss_noise_mask"].inputs.mask, ["moss_mask_to_mask", 0]);
     assert.deepEqual(workflow["37"].inputs.latent_image, ["moss_noise_mask", 0]);
+});
+
+test("图片编辑保持 1MP 生成，并在解码后放大到所选尺寸", async () => {
+    const { requests, utils } = mockUtils();
+    await loadMain()({
+        prompt: "把外套改成黑色",
+        images: ["asset://images/ref-1"],
+        options: { workflow: "auto", size: "2048x2048", count: 1 },
+        baseUrl: "http://127.0.0.1:8188",
+        utils,
+    });
+    const workflow = promptFrom(requests);
+    assert.equal(workflow["29"].class_type, "ImageScaleToTotalPixels");
+    assert.equal(workflow["29"].inputs.megapixels, 1);
+    assert.deepEqual(workflow["28"].inputs.width, ["27", 0]);
+    assert.deepEqual(workflow["28"].inputs.height, ["27", 1]);
+    assert.equal(workflow.moss_output_scale.class_type, "ImageScale");
+    assert.deepEqual(workflow.moss_output_scale.inputs.image, ["38", 0]);
+    assert.equal(workflow.moss_output_scale.inputs.width, 2048);
+    assert.equal(workflow.moss_output_scale.inputs.height, 2048);
+    assert.equal(workflow.moss_output_scale.inputs.upscale_method, "lanczos");
+    assert.equal(workflow.moss_output_scale.inputs.crop, "center");
+    assert.deepEqual(workflow["9"].inputs.images, ["moss_output_scale", 0]);
+});
+
+test("颜色与深度控制在解码后放大到所选尺寸", async () => {
+    const { requests, utils } = mockUtils();
+    await loadMain()({
+        prompt: "雨夜街道上的红色外套女子",
+        images: ["asset://images/source"],
+        options: { workflow: "color-depth", size: "1024x1024", count: 1 },
+        baseUrl: "http://127.0.0.1:8188",
+        utils,
+    });
+    const workflow = promptFrom(requests);
+    assert.equal(workflow["77"].class_type, "ImageScaleToTotalPixels");
+    assert.equal(workflow["77"].inputs.megapixels, 1);
+    assert.deepEqual(workflow["54"].inputs.width, ["61", 0]);
+    assert.deepEqual(workflow["54"].inputs.height, ["61", 1]);
+    assert.equal(workflow.moss_output_scale.class_type, "ImageScale");
+    assert.deepEqual(workflow.moss_output_scale.inputs.image, ["9", 0]);
+    assert.equal(workflow.moss_output_scale.inputs.width, 1024);
+    assert.equal(workflow.moss_output_scale.inputs.height, 1024);
+    assert.deepEqual(workflow["85"].inputs.images, ["moss_output_scale", 0]);
 });
 
 test("颜色与深度控制上传参考图并使用 MoGe 深度图和 LoRA", async () => {
@@ -198,4 +244,132 @@ test("自动质量保留工作流原始步数", async () => {
         utils: automatic.utils,
     });
     assert.equal(promptNode(promptFrom(automatic.requests), (node) => node.class_type === "KSampler").inputs.steps, 25);
+});
+
+test("默认接入 TE-Speed MOSS，40步以上使用 te_predictor 2", async () => {
+    const { requests, utils } = mockUtils();
+    await loadMain()({
+        prompt: "测试海报",
+        images: [],
+        options: { workflow: "text", quality: "max", size: "1024x1024", count: 1 },
+        baseUrl: "http://127.0.0.1:8188",
+        utils,
+    });
+    const workflow = promptFrom(requests);
+    const sampler = promptNode(workflow, (node) => node.class_type === "KSampler");
+    const speedId = sampler.inputs.model[0];
+    const speed = workflow[speedId];
+    assert.equal(speed.class_type, "TESpeedMoss");
+    assert.equal(speed.inputs.step_cache, "te_predictor 2");
+    assert.equal(speed.inputs.attention, "default");
+    assert.equal(speed.inputs.uncond_cache, false);
+    assert.equal(speed.inputs.reuse_threshold, 0.12);
+    assert.equal(speed.inputs.predictor_error_limit, 0.06);
+    assert.ok(Array.isArray(speed.inputs.model));
+    assert.equal(sampler.inputs.sampler_name, "euler");
+    assert.equal(sampler.inputs.scheduler, "simple");
+});
+
+test("低步数使用 te_predictor，且可以显式关闭加速", async () => {
+    const accelerated = mockUtils();
+    await loadMain()({
+        prompt: "测试海报",
+        images: [],
+        options: { workflow: "base-text", quality: "low", size: "1024x1024", count: 1 },
+        baseUrl: "http://127.0.0.1:8188",
+        utils: accelerated.utils,
+    });
+    const acceleratedWorkflow = promptFrom(accelerated.requests);
+    const acceleratedSampler = promptNode(acceleratedWorkflow, (node) => node.class_type === "KSampler");
+    assert.equal(acceleratedWorkflow[acceleratedSampler.inputs.model[0]].inputs.step_cache, "te_predictor");
+
+    const plain = mockUtils();
+    await loadMain()({
+        prompt: "测试海报",
+        images: [],
+        options: { workflow: "text", quality: "max", size: "1024x1024", count: 1, speed: "off" },
+        baseUrl: "http://127.0.0.1:8188",
+        utils: plain.utils,
+    });
+    const plainWorkflow = promptFrom(plain.requests);
+    assert.equal(promptNode(plainWorkflow, (node) => node.class_type === "TESpeedMoss"), undefined);
+});
+
+test("停止生成时立即请求 ComfyUI 取消当前任务", async () => {
+    const controller = new AbortController();
+    const { requests, utils } = mockUtils();
+    utils.poll = () => new Promise((_, reject) => {
+        controller.signal.addEventListener("abort", () => reject(new DOMException("Aborted", "AbortError")), { once: true });
+    });
+    const running = loadMain()({
+        prompt: "停止测试",
+        images: [],
+        options: { workflow: "text", size: "1024x1024", count: 1 },
+        baseUrl: "http://127.0.0.1:8188",
+        signal: controller.signal,
+        utils,
+    });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    controller.abort();
+    await assert.rejects(() => running, (error: unknown) => error instanceof DOMException && error.name === "AbortError");
+    const cancelRequest = requests.find((request) => request.url.endsWith("/api/jobs/job-1/cancel"));
+    assert.ok(cancelRequest);
+    assert.deepEqual(cancelRequest.data, {});
+    assert.equal(cancelRequest.signal.aborted, false);
+});
+
+test("文生图与 Base 文生图直接使用原始提示词，不再执行 TextGenerateV2 扩写", async () => {
+    for (const workflowName of ["text", "base-text"] as const) {
+        const { requests, utils } = mockUtils();
+        await loadMain()({
+            prompt: "雨夜霓虹街道上的女子",
+            images: [],
+            options: { workflow: workflowName, size: "1024x1024", count: 1 },
+            baseUrl: "http://127.0.0.1:8188",
+            utils,
+        });
+        const workflow = promptFrom(requests);
+        assert.equal(promptNode(workflow, (node) => node.class_type === "TextGenerateV2"), undefined);
+        const positive = promptNode(workflow, (node) => node.class_type === "CLIPTextEncode" && Array.isArray(node.inputs.text));
+        assert.deepEqual(positive.inputs.text, ["18_17", 0]);
+        assert.equal(workflow["18_17"].inputs.value, "雨夜霓虹街道上的女子");
+    }
+});
+
+test("提交前调用 /free 释放 ComfyUI 与 Mie-Tela 占用的显存", async () => {
+    const { requests, utils } = mockUtils();
+    await loadMain()({
+        prompt: "测试海报",
+        images: [],
+        options: { workflow: "text", size: "1024x1024", count: 1 },
+        baseUrl: "http://127.0.0.1:8188",
+        utils,
+    });
+    const freeIndex = requests.findIndex((request) => request.url.endsWith("/free"));
+    const promptIndex = requests.findIndex((request) => request.url.endsWith("/prompt"));
+    assert.ok(freeIndex >= 0);
+    assert.ok(promptIndex > freeIndex);
+    assert.equal(requests[freeIndex].method, "post");
+    assert.deepEqual(requests[freeIndex].data, { unload_models: true, free_memory: true });
+});
+
+test("/free 预检失败时仍继续提交生成", async () => {
+    const { requests, utils } = mockUtils();
+    const original = utils.request;
+    utils.request = async (config: Record<string, any>) => {
+        if (config.url.endsWith("/free")) {
+            requests.push(config);
+            throw new Error("404 Not Found");
+        }
+        return original(config);
+    };
+    const result = await loadMain()({
+        prompt: "测试海报",
+        images: [],
+        options: { workflow: "text", size: "1024x1024", count: 1 },
+        baseUrl: "http://127.0.0.1:8188",
+        utils,
+    });
+    assert.deepEqual(result, ["data:image/png;base64,cG5n"]);
+    assert.ok(requests.some((request) => request.url.endsWith("/prompt")));
 });

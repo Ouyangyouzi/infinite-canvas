@@ -1,0 +1,6 @@
+{
+  "name": "Agent 操作可视化",
+  "description": "在画布中显示 MCP Agent 的当前操作、耗时和变更节点高亮。",
+  "version": "1.0.0",
+  "author": "Ouyangyouzi"
+}

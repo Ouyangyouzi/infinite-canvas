@@ -50,8 +50,8 @@ function buildVideoConfig(config: AiConfig, model: string): AiConfig {
         vquality: normalizeResolution(config.vquality),
         videoGenerateAudio: String(boolConfig(config.videoGenerateAudio, true)),
         videoWatermark: String(boolConfig(config.videoWatermark, false)),
-        videoMode: config.videoMode === "reference" ? "reference" : "frames",
-        videoPass: config.videoPass === "second" ? "second" : "first",
+        videoMode: config.videoMode === "reference" || config.videoMode === "frames" ? config.videoMode : "text",
+        videoPass: config.videoPass === "second" || config.videoPass === "pika42" ? config.videoPass : "first",
     };
 }
 

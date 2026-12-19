@@ -64,7 +64,7 @@ function draftValues(kind: GenerationKind | null, input: unknown, config: AiConf
         }
         if (typeof raw.generateAudio === "boolean") values.videoGenerateAudio = String(raw.generateAudio);
         if (typeof raw.watermark === "boolean") values.videoWatermark = String(raw.watermark);
-        if (raw.mode === "frames" || raw.mode === "reference") values.videoMode = raw.mode;
+    if (raw.mode === "text" || raw.mode === "frames" || raw.mode === "reference") values.videoMode = raw.mode;
     } else {
         if (typeof raw.voice === "string" && raw.voice) values.audioVoice = raw.voice;
         if (typeof raw.format === "string" && raw.format) values.audioFormat = raw.format;

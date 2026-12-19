@@ -9,6 +9,7 @@ import { canvasToolError } from "@infinite-canvas/shared/canvas/tools/errors";
 import { useAgentStore } from "@workbench/stores/use-agent-store";
 import { openLocalSocket } from "@workbench/lib/local-socket";
 import { canvasMcpClientId, useCanvasMcpStore } from "@workbench/stores/use-canvas-mcp-store";
+import { emitPluginEvent } from "@workbench/lib/plugins/runtime";
 
 export function CanvasMcpBridge() {
     const enabled = useCanvasMcpStore((state) => state.enabled);
@@ -53,6 +54,17 @@ export function CanvasMcpBridge() {
             const operation = new AbortController();
             calls.set(request.requestId, operation);
             const signal = AbortSignal.any([controller.signal, operation.signal]);
+            const contextAtStart = useAgentStore.getState().canvasContext;
+            const activity = request.name === agentCatalogRequest ? null : {
+                id: request.requestId,
+                name: request.name,
+                source: "mcp" as const,
+                projectId: request.projectId ?? contextAtStart?.snapshot.projectId,
+                startedAt: Date.now(),
+            };
+            if (activity) emitPluginEvent("agent.tool.started", activity);
+            let activityStatus: "success" | "error" | "cancelled" = "success";
+            let activityErrorCode: string | undefined;
             void (async () => {
                 let result: unknown;
                 try {
@@ -75,9 +87,24 @@ export function CanvasMcpBridge() {
                     signal.throwIfAborted();
                     await canvasBridgeRequest("/canvas/result", { requestId: request.requestId, result }, signal);
                 } catch (error) {
+                    const failure = canvasToolError(error);
+                    activityStatus = signal.aborted ? "cancelled" : "error";
+                    activityErrorCode = signal.aborted ? undefined : failure.code;
                     console.error("Canvas tool failed", request.name, error);
-                    if (!signal.aborted) await canvasBridgeRequest("/canvas/result", { requestId: request.requestId, error: canvasToolError(error) }, controller.signal);
-                } finally { calls.delete(request.requestId); }
+                    if (!signal.aborted) await canvasBridgeRequest("/canvas/result", { requestId: request.requestId, error: failure }, controller.signal);
+                } finally {
+                    calls.delete(request.requestId);
+                    if (activity) {
+                        const finishedAt = Date.now();
+                        emitPluginEvent("agent.tool.finished", {
+                            ...activity,
+                            status: activityStatus,
+                            finishedAt,
+                            durationMs: Math.max(0, finishedAt - activity.startedAt),
+                            ...(activityErrorCode ? { errorCode: activityErrorCode } : {}),
+                        });
+                    }
+                }
             })().catch(reportError);
         };
         const closeSocket = openLocalSocket(`/events?clientId=${canvasMcpClientId}`, (type, data) => {

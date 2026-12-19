@@ -5,7 +5,7 @@ import type { ModelExecutionConfig } from "@infinite-canvas/shared/model-executi
 import type { ModelCallUpstream } from "@infinite-canvas/shared/model-calls";
 import { ModelExecutionError } from "@infinite-canvas/shared/model-http";
 
-type RequestOptions = { signal?: AbortSignal; onUpstream?: (entry: ModelCallUpstream) => void };
+type RequestOptions = { signal?: AbortSignal; onUpstream?: (entry: ModelCallUpstream) => void; onProgress?: (progress: number) => void };
 
 export type PluginHttpOptions = {
     headers?: Record<string, string>;
@@ -36,7 +36,11 @@ export type ScriptArgs = {
     onDelta?: (text: string) => void;
     /** 记录脚本实际发给模型服务的请求与返回。 */
     onUpstream?: (entry: ModelCallUpstream) => void;
+    /** 脚本向 ComfyUI 提交工作流后回报整体进度（0–100）。 */
+    onProgress?: (progress: number) => void;
     taskId?: string;
+    /** 当前画布任务标识，与 taskId（远端任务查询标识）区分。 */
+    modelTaskId?: string;
 };
 
 export type ScriptHost = {
@@ -99,6 +103,110 @@ function traceHeaders(headers: unknown) {
     return Object.fromEntries(Object.entries({ ...(headers as Record<string, unknown>) }).map(([name, value]) => [name, secretName.test(name) ? "***" : String(value)]));
 }
 
+type ComfyProgressNode = { state?: string; value?: number; max?: number };
+
+/** 按 ComfyUI progress_state 的节点完成度与运行中步数计算整体百分比。 */
+export function computeComfyProgress(nodes: Record<string, ComfyProgressNode | undefined> | undefined, totalNodes?: number, cachedNodeIds: readonly string[] = []): number | undefined {
+    const total = Number(totalNodes);
+    if (!Number.isFinite(total) || total <= 0) return undefined;
+    const state = nodes ?? {};
+    let done = 0;
+    const cached = new Set(cachedNodeIds.map(String));
+    for (const nodeId of cached) if (!(nodeId in state)) done += 1;
+    for (const node of Object.values(state)) {
+        if (!node) continue;
+        if (node.state === "finished" || node.state === "error") { done += 1; continue; }
+        if (node.state === "pending") continue;
+        const max = Number(node.max);
+        const value = Number(node.value);
+        if (Number.isFinite(max) && max > 0 && Number.isFinite(value)) done += Math.min(1, Math.max(0, value / max));
+    }
+    return Math.min(100, Math.max(0, (done / total) * 100));
+}
+
+function comfyProgressSocketUrl(promptUrl: string, clientId: string) {
+    try {
+        const parsed = new URL(promptUrl);
+        if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return "";
+        parsed.protocol = parsed.protocol === "https:" ? "wss:" : "ws:";
+        parsed.pathname = "/ws";
+        parsed.search = "";
+        parsed.searchParams.set("clientId", clientId);
+        return parsed.toString();
+    } catch {
+        return "";
+    }
+}
+
+/** 以提交工作流时的 client_id 连接 ComfyUI websocket，跟踪 progress_state 并回报 0–99 的进度。 */
+function watchComfyPromptProgress(promptUrl: string, clientId: string, promptId: string, onProgress: (progress: number) => void, signal?: AbortSignal) {
+    if (typeof WebSocket === "undefined") return;
+    const socketUrl = comfyProgressSocketUrl(promptUrl, clientId);
+    if (!socketUrl) return;
+    let socket: WebSocket;
+    try { socket = new WebSocket(socketUrl); } catch { return; }
+    let totalNodes = 0;
+    const cached = new Set<string>();
+    let state: Record<string, ComfyProgressNode | undefined> = {};
+    let lastPercent = -1;
+    let closed = false;
+    let timeout: ReturnType<typeof setTimeout> | undefined;
+    const close = () => {
+        if (closed) return;
+        closed = true;
+        if (timeout !== undefined) clearTimeout(timeout);
+        try { socket.close(); } catch { /* ignore */ }
+        signal?.removeEventListener("abort", close);
+    };
+    const emit = (percent: number) => {
+        if (!Number.isFinite(percent)) return;
+        const next = Math.min(99, Math.max(0, percent));
+        if (next > lastPercent) { lastPercent = next; onProgress(next); }
+    };
+    socket.addEventListener("message", (event) => {
+        if (closed || typeof event.data !== "string") return;
+        let message: { type?: string; data?: Record<string, any> };
+        try { message = JSON.parse(event.data); } catch { return; }
+        const data = message?.data ?? {};
+        if (data.prompt_id && String(data.prompt_id) !== promptId) return;
+        const total = Number(data.total_nodes);
+        if (Number.isFinite(total) && total > 0) totalNodes = total;
+        if (message?.type === "execution_cached" && Array.isArray(data.nodes)) {
+            for (const nodeId of data.nodes) cached.add(String(nodeId));
+        } else if (message?.type === "progress_state" && data.nodes && typeof data.nodes === "object") {
+            state = data.nodes;
+        }
+        if (message?.type === "progress_state" || message?.type === "execution_cached") {
+            const percent = computeComfyProgress(state, totalNodes, [...cached]);
+            if (percent !== undefined) emit(percent);
+        } else if (message?.type === "execution_success" || (message?.type === "executing" && data.node === null)) {
+            emit(99);
+            close();
+        } else if (message?.type === "execution_error" || message?.type === "execution_interrupted") {
+            close();
+        }
+    });
+    socket.addEventListener("error", close);
+    socket.addEventListener("close", () => {
+        if (closed) return;
+        closed = true;
+        signal?.removeEventListener("abort", close);
+    });
+    if (signal?.aborted) { close(); return; }
+    signal?.addEventListener("abort", close, { once: true });
+    // 任务异常中断时的兜底，避免 websocket 长时间悬挂。
+    timeout = setTimeout(close, 30 * 60_000);
+    (timeout as { unref?: () => void }).unref?.();
+}
+
+function watchPromptRequest(url: string, requestBody: unknown, responseData: unknown, options?: RequestOptions) {
+    if (!options?.onProgress || !requestBody || typeof requestBody !== "object") return;
+    const clientId = (requestBody as { client_id?: unknown }).client_id;
+    const promptId = responseData && typeof responseData === "object" ? (responseData as { prompt_id?: unknown }).prompt_id : undefined;
+    if (typeof clientId !== "string" || !clientId || !promptId) return;
+    watchComfyPromptProgress(url, clientId, String(promptId), options.onProgress, options.signal);
+}
+
 async function traceRequest(request: AxiosRequestConfig, onUpstream: RequestOptions["onUpstream"]) {
     if (!onUpstream) return axios.request(request);
     const entry: ModelCallUpstream = { method: (request.method || "get").toUpperCase(), url: traceUrl(axios.getUri(request)), headers: traceHeaders(request.headers), body: traceValue(request.data) };
@@ -132,6 +240,7 @@ function createPluginHttp(config: ModelExecutionConfig, host: ScriptHost, option
             signal: options?.signal,
         }, options?.onUpstream);
         if (response.data?.error) throw new axios.AxiosError("Model request failed", undefined, response.config, response.request, response);
+        if (method === "post" && /\/prompt(?:\?|$)/.test(response.config.url ?? "")) watchPromptRequest(response.config.url ?? "", body, response.data, options);
         return opts?.responseType === "blob" && !(response.data instanceof Blob) ? new Blob([response.data], { type: response.headers["content-type"] as string }) : response.data;
     };
     return {
@@ -145,8 +254,9 @@ function createPluginHttp(config: ModelExecutionConfig, host: ScriptHost, option
 function createPluginRequest(config: ModelExecutionConfig, host: ScriptHost, options?: RequestOptions) {
     return async (requestConfig: AxiosRequestConfig & { url: string }) => {
         const url = /^https?:/i.test(requestConfig.url) ? requestConfig.url : config.baseUrl.replace(/\/+$/, "") + "/" + requestConfig.url.replace(/^\//, "");
-        const response = await traceRequest({ ...requestConfig, responseType: requestConfig.responseType === "blob" ? "arraybuffer" : requestConfig.responseType, url: host.mapUrl(url), signal: options?.signal }, options?.onUpstream);
+        const response = await traceRequest({ ...requestConfig, responseType: requestConfig.responseType === "blob" ? "arraybuffer" : requestConfig.responseType, url: host.mapUrl(url), signal: requestConfig.signal ?? options?.signal }, options?.onUpstream);
         if (response.data?.error) throw new axios.AxiosError("Model request failed", undefined, response.config, response.request, response);
+        if (String(requestConfig.method ?? "").toLowerCase() === "post" && /\/prompt(?:\?|$)/.test(url)) watchPromptRequest(url, requestConfig.data, response.data, options);
         return requestConfig.responseType === "blob" && !(response.data instanceof Blob) ? new Blob([response.data], { type: response.headers["content-type"] as string }) : response.data;
     };
 }
@@ -245,10 +355,11 @@ export async function runScript<T = unknown>(args: ScriptArgs, host: ScriptHost)
         tools: args.tools,
         options: args.options ?? {},
         taskId: args.taskId,
+        modelTaskId: args.modelTaskId,
         signal,
         utils: {
-            http: createPluginHttp(config, host, { signal, onUpstream: args.onUpstream }),
-            request: createPluginRequest(config, host, { signal, onUpstream: args.onUpstream }),
+            http: createPluginHttp(config, host, { signal, onUpstream: args.onUpstream, onProgress: args.onProgress }),
+            request: createPluginRequest(config, host, { signal, onUpstream: args.onUpstream, onProgress: args.onProgress }),
             stream: (options: ScriptStreamOptions, onEvent: (event: Record<string, unknown>) => void) => streamModelEvents(config, host, options, onEvent, { signal, onUpstream: args.onUpstream }),
             onDelta: args.onDelta,
             runTextAgent: host.runTextAgent,

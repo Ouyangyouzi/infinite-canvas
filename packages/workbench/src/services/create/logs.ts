@@ -137,8 +137,8 @@ export function buildVideoLog(prompt: string, model: string, config: AiConfig, r
         model: config.model, videoModel: config.videoModel, size: config.size,
         vquality: config.vquality, videoSeconds: config.videoSeconds,
         videoGenerateAudio: config.videoGenerateAudio, videoWatermark: config.videoWatermark,
-        videoMode: config.videoMode === "reference" ? "reference" : "frames",
-        videoPass: config.videoPass === "second" ? "second" : "first",
+        videoMode: config.videoMode === "reference" || config.videoMode === "frames" ? config.videoMode : "text",
+        videoPass: config.videoPass === "second" || config.videoPass === "pika42" ? config.videoPass : "first",
     };
     return {
         kind: "video", id: crypto.randomUUID(), generationId: crypto.randomUUID(), sessionId,

@@ -212,6 +212,7 @@ function buildNodeConfig(globalConfig: AiConfig, node: ReadonlyCanvasNode, mode:
         videoWatermark: node.metadata?.watermark || globalConfig.videoWatermark || defaultConfig.videoWatermark,
         videoMode: node.metadata?.videoMode || globalConfig.videoMode || defaultConfig.videoMode,
         videoPass: node.metadata?.videoPass || legacyVideoPass(node.metadata?.model) || globalConfig.videoPass || defaultConfig.videoPass,
+        videoContinuation: node.metadata?.videoContinuation || globalConfig.videoContinuation || defaultConfig.videoContinuation,
         audioVoice: node.metadata?.audioVoice || globalConfig.audioVoice || defaultConfig.audioVoice,
         audioFormat: node.metadata?.audioFormat || globalConfig.audioFormat || defaultConfig.audioFormat,
         audioSpeed: node.metadata?.audioSpeed || globalConfig.audioSpeed || defaultConfig.audioSpeed,
@@ -227,6 +228,7 @@ function videoConfigPatch(key: keyof AiConfig, value: string) {
     if (key === "videoWatermark") return { watermark: value };
     if (key === "videoMode") return { videoMode: value };
     if (key === "videoPass") return { videoPass: value };
+    if (key === "videoContinuation") return { videoContinuation: value };
     return { [key]: value };
 }
 

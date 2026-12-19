@@ -61,7 +61,7 @@ export async function createVideoGenerationTask(config: AiConfig, prompt: string
         images: references.map((image) => ({ url: image.url || image.dataUrl, storageKey: image.storageKey })),
         videos: options?.videos?.map((video) => ({ url: video.url, storageKey: video.storageKey })),
         audios: options?.audios?.map((audio) => ({ url: audio.url, storageKey: audio.storageKey })),
-        options: { seconds: clampVideoSeconds(config.videoSeconds, minimumSeconds), size: normalizeVideoSize(config.size, config.vquality), resolution: normalizeVideoResolution(config.vquality), ratio: ratio === "auto" ? "16:9" : ratio, generateAudio: boolConfig(config.videoGenerateAudio, true), watermark: boolConfig(config.videoWatermark, false), mode: resolveVideoMode(config.videoMode, references.length), pass: config.videoPass === "second" ? "second" : "first" },
+        options: { seconds: clampVideoSeconds(config.videoSeconds, minimumSeconds), size: normalizeVideoSize(config.size, config.vquality), resolution: normalizeVideoResolution(config.vquality), ratio: ratio === "auto" ? "16:9" : ratio, generateAudio: boolConfig(config.videoGenerateAudio, true), watermark: boolConfig(config.videoWatermark, false), mode: resolveVideoMode(config.videoMode, references.length), pass: config.videoPass === "second" || config.videoPass === "pika42" ? config.videoPass : "first", continuation: config.videoContinuation || "auto", historyFrames: 39 },
     }, options);
     const identity = { model: encodeGroupModel(requestConfig.groupId, requestConfig.model), scriptId: requestConfig.scriptId, script: requestConfig.script };
     return "id" in result ? { ...identity, id: result.id } : { ...identity, id: nanoid(), result: result.result };
@@ -103,9 +103,10 @@ export async function resolveGeneratedVideo(result: VideoGenerationResult, signa
     throw new Error("视频接口没有返回可播放的视频");
 }
 
-function resolveVideoMode(mode: string | undefined, imageCount: number): "frames" | "reference" {
+function resolveVideoMode(mode: string | undefined, imageCount: number): "text" | "frames" | "reference" {
     if (mode === "reference" || imageCount > 2) return "reference";
-    return "frames";
+    if (mode === "frames" && imageCount > 0) return "frames";
+    return "text";
 }
 
 function normalizeVideoSize(value: string, resolution?: string) {

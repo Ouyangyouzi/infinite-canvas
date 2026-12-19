@@ -15,6 +15,7 @@ export type UploadedImage = {
 };
 
 const previewUrls = new Map<string, string>();
+const previewLoads = new Map<string, Promise<string | undefined>>();
 const previewListeners = new Set<() => void>();
 let previewRevision = 0;
 const IMAGE_DOWNLOAD_TIMEOUT_MS = 10 * 60_000;
@@ -172,23 +173,32 @@ export function readImagePreview(storageKey: string) {
     return storage.previews.getItem<Blob>(storageKey);
 }
 
-/** 读取缩略图；缺失时用原图补建一次，别处导入的图片也能显示。 */
-export async function loadImagePreview(storageKey?: string) {
-    if (!storageKey) return undefined;
+/** 读取缩略图；缺失或生成失败时直接显示原图，别处导入的图片也能显示。 */
+export function loadImagePreview(storageKey?: string): Promise<string | undefined> {
+    if (!storageKey) return Promise.resolve(undefined);
     const cached = previewUrls.get(storageKey);
-    if (cached) return cached;
-    let preview = await storage.previews.getItem<Blob>(storageKey);
-    if (!preview) {
-        const original = await storage.images.getItem<Blob>(storageKey);
-        preview = original && await createImageThumbnail(original).catch(() => undefined) || null;
-        if (!preview) return undefined;
-        await storage.previews.setItem(storageKey, preview);
-    }
-    const url = previewUrls.get(storageKey) ?? URL.createObjectURL(preview);
-    previewUrls.set(storageKey, url);
-    previewRevision += 1;
-    previewListeners.forEach((listener) => listener());
-    return url;
+    if (cached) return Promise.resolve(cached);
+    const loading = previewLoads.get(storageKey);
+    if (loading) return loading;
+    let request!: Promise<string | undefined>;
+    request = (async () => {
+        let preview = await storage.previews.getItem<Blob>(storageKey).catch(() => null);
+        if (!preview) {
+            const original = await storage.images.getItem<Blob>(storageKey).catch(() => null);
+            if (!original) return undefined;
+            preview = await createImageThumbnail(original).catch(() => null) ?? original;
+            if (preview !== original) await storage.previews.setItem(storageKey, preview).catch(() => undefined);
+        }
+        const url = URL.createObjectURL(preview);
+        previewUrls.set(storageKey, url);
+        previewRevision += 1;
+        previewListeners.forEach((listener) => listener());
+        return url;
+    })().catch(() => undefined).finally(() => {
+        if (previewLoads.get(storageKey) === request) previewLoads.delete(storageKey);
+    });
+    previewLoads.set(storageKey, request);
+    return request;
 }
 
 export async function imageToDataUrl(image: { url?: string; dataUrl?: string; storageKey?: string }, options?: ImageReadOptions) {

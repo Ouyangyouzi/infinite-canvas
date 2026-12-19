@@ -39,6 +39,7 @@ export type AiConfig = {
     videoWatermark: string;
     videoMode: string;
     videoPass: string;
+    videoContinuation: string;
     systemPrompt: string;
     reasoningEffort: ReasoningEffort;
     models: string[];
@@ -82,6 +83,7 @@ export const defaultConfig: AiConfig = {
     videoWatermark: "false",
     videoMode: "frames",
     videoPass: "first",
+    videoContinuation: "auto",
     systemPrompt: "",
     reasoningEffort: "auto",
     models: [],
@@ -361,6 +363,6 @@ function withChannels(config: AiConfig, channels: ModelChannel[]): AiConfig {
 function pickDefaultModel(config: AiConfig, capability: ModelCapability, current: string) {
     const options = selectableModelsByCapability(config, capability);
     const normalized = normalizeModelOptionValue(current, config.channels);
-    return current ? normalized : options[0] || "";
+    return options.includes(normalized) ? normalized : options[0] || "";
 }
 

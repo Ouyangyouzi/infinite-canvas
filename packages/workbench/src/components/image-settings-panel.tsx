@@ -25,6 +25,15 @@ export const mossQualityOptions = [
     { value: "max", label: "最高（50步）" },
 ];
 const mossQualityValues = new Set(mossQualityOptions.map((option) => option.value));
+export const h3ImageTelaQualityOptions = [
+    { value: "auto", label: "自动" },
+    { value: "low", label: "低（12步）" },
+    { value: "medium", label: "中（20步）" },
+    { value: "high", label: "高（30步）" },
+    { value: "xhigh", label: "极高（40步）" },
+    { value: "max", label: "最高（50步）" },
+];
+const h3ImageTelaQualityValues = new Set(h3ImageTelaQualityOptions.map((option) => option.value));
 const DIMENSION_STEP = 16;
 
 export const imageAspectOptions = mediaRatioOptions.map((item) => ({ value: item.value, label: item.value === "auto" ? "自动" : item.value }));
@@ -32,8 +41,15 @@ export const imageScaleOptions = mediaScaleOptions.map((value) => ({ value, labe
 const mossWorkflowOptions = [
     { value: "text", label: "文本生图" },
     { value: "base-text", label: "Base 文本生图" },
+    { value: "edit", label: "图片编辑" },
+    { value: "color-depth", label: "颜色与深度控制" },
 ];
 const mossWorkflowValues = new Set(["auto", "edit", "color-depth", ...mossWorkflowOptions.map((option) => option.value)]);
+const h3ImageTelaWorkflowOptions = [
+    { value: "text", label: "文生图" },
+    { value: "edit", label: "图片编辑" },
+];
+const h3ImageTelaWorkflowValues = new Set(["auto", ...h3ImageTelaWorkflowOptions.map((option) => option.value)]);
 
 function selectedImageModel(config: AiConfig) {
     return [config.model, config.imageModel]
@@ -45,9 +61,15 @@ function isMossImageConfig(config: AiConfig) {
     return selectedImageModel(config)?.scriptId === "moss:image";
 }
 
+function isH3ImageTelaConfig(config: AiConfig) {
+    return selectedImageModel(config)?.scriptId === "h3-image-tela:image";
+}
+
 export function imageQualityValueForConfig(config: AiConfig) {
     const quality = config.quality || "auto";
-    return isMossImageConfig(config) && !mossQualityValues.has(quality) ? "auto" : quality;
+    if (isMossImageConfig(config) && !mossQualityValues.has(quality)) return "auto";
+    if (isH3ImageTelaConfig(config) && !h3ImageTelaQualityValues.has(quality)) return "auto";
+    return quality;
 }
 
 export function imageQualityLabelForConfig(config: AiConfig) {
@@ -67,19 +89,27 @@ type ImageSettingsPanelProps = {
 
 export function ImageSettingsPanel({ config, onConfigChange, theme, showTitle = true, fixedRatio, className = "w-[320px] space-y-4 rounded-2xl px-1 py-0.5", referenceImageUrl }: ImageSettingsPanelProps) {
     const [snapDimensionToStep, setSnapDimensionToStep] = useState(true);
-    const [mossSubmenuOpen, setMossSubmenuOpen] = useState(false);
     const quality = imageQualityValueForConfig(config);
     const count = Math.max(1, Math.floor(Math.abs(Number(config.count)) || 1));
     const activeSize = config.size || "auto";
     const transparentBackground = config.background === "transparent";
     const showMossWorkflows = isMossImageConfig(config);
+    const showH3ImageTelaWorkflows = isH3ImageTelaConfig(config);
     const rawImageWorkflow = config.imageWorkflow || "auto";
-    const imageWorkflow = showMossWorkflows && !mossWorkflowValues.has(rawImageWorkflow) ? "text" : rawImageWorkflow;
+    const imageWorkflow = showMossWorkflows && !mossWorkflowValues.has(rawImageWorkflow)
+        ? "text"
+        : showH3ImageTelaWorkflows && !h3ImageTelaWorkflowValues.has(rawImageWorkflow)
+            ? "auto"
+            : rawImageWorkflow;
     const selectedScale = inferMediaScale(activeSize);
     const selectedRatio = inferMediaRatio(activeSize);
     const dimensions = readMediaDimensions(activeSize, selectedScale, selectedRatio);
     const options = normalizeGenerationOptions(config.generationOptions);
-    const qualityList = showMossWorkflows ? mossQualityOptions : visibleOptions(options.quality.filter((option) => option.enabled), quality);
+    const qualityList = showMossWorkflows
+        ? mossQualityOptions
+        : showH3ImageTelaWorkflows
+            ? h3ImageTelaQualityOptions
+            : visibleOptions(options.quality.filter((option) => option.enabled), quality);
     const scaleList = visibleOptions(options.imageScale.filter((option) => option.enabled), selectedScale);
     const ratioEntries = options.imageRatio.map((option) => ({ ...option, ...(parseAspectRatio(option.value) ?? { width: 0, height: 0 }) }));
     const ratioList = visibleOptions(ratioEntries.filter((option) => option.enabled), selectedRatio)
@@ -108,6 +138,28 @@ export function ImageSettingsPanel({ config, onConfigChange, theme, showTitle = 
             }}
         >
             {showTitle ? <div className="text-lg font-semibold">图像设置</div> : null}
+            {showH3ImageTelaWorkflows ? (
+                <div className="space-y-2.5">
+                    <SettingTitle color={theme.node.muted}>H3 Image Tela 工作流</SettingTitle>
+                    <div className="grid grid-cols-3 gap-2.5">
+                        <OptionPill className="w-full" selected={imageWorkflow === "auto"} theme={theme} onClick={() => onConfigChange("imageWorkflow", "auto")}>
+                            自动
+                        </OptionPill>
+                        {h3ImageTelaWorkflowOptions.map((item) => (
+                            <OptionPill key={item.value} className="w-full" selected={imageWorkflow === item.value} theme={theme} onClick={() => onConfigChange("imageWorkflow", item.value)}>
+                                {item.label}
+                            </OptionPill>
+                        ))}
+                    </div>
+                    <div className="text-[11px] leading-4" style={{ color: theme.node.muted }}>
+                        {imageWorkflow === "text"
+                            ? "始终根据提示词生成新图片，不使用参考图。"
+                            : imageWorkflow === "edit"
+                                ? "使用当前图片或连接的参考图编辑，在提示词中用 <Picture 1> 指代第 1 张参考图（也支持“图片1”）。"
+                                : "没有参考图时使用文生图；有参考图（含当前节点已生成的图片）时使用图片编辑。"}
+                    </div>
+                </div>
+            ) : null}
             {showMossWorkflows ? (
                 <div className="space-y-2.5">
                     <SettingTitle color={theme.node.muted}>MOSS 工作流</SettingTitle>
@@ -120,56 +172,17 @@ export function ImageSettingsPanel({ config, onConfigChange, theme, showTitle = 
                                 {item.label}
                             </OptionPill>
                         ))}
-                        <OptionPill
-                            className="w-full"
-                            selected={imageWorkflow === "edit" || imageWorkflow === "color-depth"}
-                            theme={theme}
-                            onClick={() => setMossSubmenuOpen((open) => !open)}
-                        >
-                            更多功能 {mossSubmenuOpen ? "▴" : "▾"}
-                        </OptionPill>
                     </div>
-                    <div className="space-y-2">
-                        {mossSubmenuOpen ? (
-                            <div className="space-y-2 rounded-xl border p-2.5" style={{ borderColor: theme.node.stroke }}>
-                                <div className="grid grid-cols-2 gap-2.5">
-                                    <OptionPill
-                                        className="w-full"
-                                        selected={imageWorkflow === "edit"}
-                                        theme={theme}
-                                        onClick={() => {
-                                            onConfigChange("imageWorkflow", "edit");
-                                            setMossSubmenuOpen(false);
-                                        }}
-                                    >
-                                        图片编辑
-                                    </OptionPill>
-                                    <OptionPill
-                                        className="w-full"
-                                        selected={imageWorkflow === "color-depth"}
-                                        theme={theme}
-                                        onClick={() => {
-                                            onConfigChange("imageWorkflow", "color-depth");
-                                            setMossSubmenuOpen(false);
-                                        }}
-                                    >
-                                        颜色与深度控制
-                                    </OptionPill>
-                                </div>
-                                <div className="mt-1.5 text-[11px] leading-4" style={{ color: theme.node.muted }}>
-                                    {imageWorkflow === "edit"
-                                        ? "默认使用当前图片；也可连接其他参考图，并在第一张图上涂抹或框选局部。"
-                                        : imageWorkflow === "color-depth"
-                                            ? "默认使用当前图片；没有当前图片时连接 1 张参考图，自动提取深度并控制生成，输出尺寸跟随参考图。"
-                                            : "图片编辑支持涂抹和框选；颜色与深度控制使用参考图深度约束生成。"}
-                                </div>
-                            </div>
-                        ) : null}
-                        {imageWorkflow === "color-depth" ? (
-                            <div className="text-[11px] leading-4" style={{ color: theme.node.muted }}>
-                                默认使用当前图片；没有当前图片时连接 1 张参考图。自动提取深度，输出尺寸跟随参考图。
-                            </div>
-                        ) : null}
+                    <div className="text-[11px] leading-4" style={{ color: theme.node.muted }}>
+                        {imageWorkflow === "text"
+                            ? "MOSS-Image SFT 文生图，直接使用提示词生成新图片。"
+                            : imageWorkflow === "base-text"
+                                ? "MOSS-Image Base 文生图，直接使用提示词生成新图片。"
+                                : imageWorkflow === "edit"
+                                    ? "默认使用当前图片；也可连接其他参考图，并在第一张图上涂抹或框选局部。"
+                                    : imageWorkflow === "color-depth"
+                                        ? "默认使用当前图片；没有当前图片时连接 1 张参考图，自动提取深度并控制生成，输出尺寸跟随参考图。"
+                                        : "没有参考图时使用文本生图；有参考图（含当前节点已生成的图片）时使用图片编辑。"}
                     </div>
                 </div>
             ) : null}

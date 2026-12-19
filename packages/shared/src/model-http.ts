@@ -57,6 +57,11 @@ export const modelResourceSchema = z.object({ collection: z.enum(["images", "med
 export type ModelResource = z.infer<typeof modelResourceSchema>;
 export type ModelAsset = ModelResource & { mimeType: string };
 export type ModelStreamEvent<T> = { type: "text"; text: string } | { type: "result"; result: T } | { type: "upstream"; upstream: ModelCallUpstream[] } | { type: "error"; code: ModelErrorCode; message?: string };
+export type ModelCancelRequest = {
+    url: string;
+    body?: unknown;
+    fallbacks?: Array<{ url: string; body?: unknown }>;
+};
 
 export function modelAssetUrl(asset: ModelAsset) {
     return `/api/assets/${asset.collection}/${encodeURIComponent(asset.key)}`;
@@ -136,6 +141,8 @@ export type ModelTask = {
     target?: ModelTaskTarget;
     text?: string;
     result?: ModelAsset[] | ModelAsset | string;
+    /** 运行中由本地服务写入的生成进度（0–100）；无法获取真实进度时为空。 */
+    progress?: number;
     code?: ModelErrorCode;
     message?: string;
     /** 提交阶段实际发给模型服务的请求，供调用统计排查。 */

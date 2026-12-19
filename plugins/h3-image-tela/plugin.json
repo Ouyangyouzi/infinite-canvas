@@ -1,0 +1,6 @@
+{
+  "name": "H3 Image Tela",
+  "description": "新增 H3 Image Tela 图片节点，接入本机 ComfyUI-Mie-Tela 的 H3 Image 文生图与图片编辑工作流。",
+  "version": "1.0.0",
+  "author": "MieMieeeee / Infinite Canvas"
+}

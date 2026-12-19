@@ -1,0 +1,28 @@
+{
+  "1": {
+    "class_type": "MieTelaImage",
+    "inputs": {
+      "checkpoint": "minimax_h3_image_pruned_int8_convrot.safetensors",
+      "text_encoder": "MiniMax-H3\\qwen3vl_32b_minimax_h3_int8_convrot.safetensors",
+      "image_vae": "minimax_h3_image_vae_fp16.safetensors",
+      "video_vae": "auto",
+      "prompt": "{{PROMPT}}",
+      "width": 2048,
+      "height": 2048,
+      "steps": 0,
+      "seed": 42,
+      "sampler": "euler",
+      "vram_budget": "8gb"
+    }
+  },
+  "2": {
+    "class_type": "SaveImage",
+    "inputs": {
+      "images": [
+        "1",
+        0
+      ],
+      "filename_prefix": "Tela/H3_Image"
+    }
+  }
+}

@@ -1,32 +1,29 @@
-# Tela-H3
+# Tela-H3 V2
 
-本插件在无限画布中新增名为「Tela-H3」的视频节点，接入本机 ComfyUI-Mie-Tela 的文生视频、图生视频和参考生视频。
+当前插件已升级到官方 V2 工作流。模型、LoRA、VAE、参考节点和二采参数均按 V2 工作流配置。
 
-## 启用后
+## 下载源
+- 原作者夸克网盘：https://pan.quark.cn/s/59bafd8bf39d#/list/share/1e5981fb68a34b3bae853573a4f35482
+- 分享目录：工作流集 / B站视频：Tela_MiniMax-H3
+- 目录 fid：1e5981fb68a34b3bae853573a4f35482
+- 下载方式：勾选单个文件 → 下载助手 → API 下载 → 复制链接或直接下载。
 
-插件会在渠道设置中自动添加「ComfyUI（本地工作流）」渠道，并提供唯一的「Tela-H3」视频模型。采样方式在视频设置中选择：
+## 采样说明
+- 一采：Pika 6 步直接生成，速度最快。
+- Pika 4+2 原生放大：官方 MieTelaNativeUpscaleSettings，M+N=4+2；上方选择的分辨率是最终交付尺寸，插件自动按 2 倍内部放大反推基础尺寸。
+- 二采放大：Pika 6 步一采 → 3D Latent Upscale 放大 AV Latent → TaoMate 3 步、denoise 0.2 细化画面，并保留一采音轨。
 
-- 一采：文生、图生和参考生视频均使用单阶段采样，速度更快。
-- 二采放大：先低分辨率首采，再放大 AV Latent，并用 TaoMate 三阶段模型细化；参考生视频保留首采音轨。
+## 功能
+- 文生视频：MieTelaFL2VASamplerV2
+- 首尾帧图生视频：MieTelaFL2VAReferences + MieTelaFL2VASamplerV2
+- 参考生视频：MieTelaRef2VAReferences + MieTelaRef2VASamplerV2
+- 二采放大：pika 一采 → 3D Latent Upscale → TaoMate 三阶细化 → 单个 MP4 输出
+- Pika 4+2 原生放大：官方 MieTelaNativeUpscaleSettings，M+N=4+2、scale=2、同一 Pika 模型/LoRA、单个 MP4 输出
 
-每次生成只保存并返回最终输出的一支 MP4 视频。首采中间结果、预览图片和重复的无音轨副本不会写入画布。
-
-默认 ComfyUI 地址为 `http://127.0.0.1:8188`，可在「设置 → 渠道」中修改。
-
-## 三种生成方式
-
-在画布节点菜单新建「Tela-H3」节点，在模型菜单选择「Tela-H3」，再打开视频设置，在「采样」中选择「一采」或「二采放大」，然后填写提示词：
-
-1. **文生视频**：保持「首尾帧模式」，不要连接图片、视频或音频。
-2. **图生视频**：保持「首尾帧模式」，连接 1 张图片作为首帧；再连接第 2 张图片可指定尾帧。
-3. **参考生视频**：切换为「全能参考模式」，可连接最多 9 张参考图、1 段参考视频和 3 段参考音频。
-
-## 依赖
-
-需要在 ComfyUI 中安装并启用 ComfyUI-Mie-Tela，同时准备以下节点与权重：
-
-- Mie-Tela 的 `MieTelaFL2VASampler`、`MieTelaRef2VASampler`、`MieTelaAddLoRA`
-- ComfyUI 自带的 `CreateVideo` 与 `SaveVideo` 视频输出节点
-- MiniMax H3 FL2VA / Ref2VA 模型、Qwen3-VL 文本编码器、视频和音频 VAE
-- Pika H3 FL2VA / Ref2VA LoRA、TaoMate-H3 三阶段 LoRA
-- `minimax_h3_latent_upscaler_3d_conv_v1_fp16.safetensors`
+## 默认模型
+- 主模型：MiniMax-H3/minimax_h3_fl2va_pruned_int8_convrot.safetensors、minimax_h3_ref2va_pruned_int8_convrot.safetensors
+- 文本编码器：MiniMax-H3/qwen3vl_32b_minimax_h3_int8_convrot.safetensors
+- VAE：MiniMax-H3/minimax_h3_video_vae_int8_convrot.safetensors、minimax_h3_audio_vae_fp32.safetensors
+- LoRA：MiniMax-H3/pika_h3_flex_fl2va_v1_bf16.safetensors、pika_h3_flex_ref2va_v1_bf16.safetensors、TaoMate-H3-3step-ComfyUI.safetensors
+- 二采放大器：minimax_h3_latent_upscaler_3d_conv_v1/minimax_h3_latent_upscaler_3d_conv_v1_fp16.safetensors
+- 原生放大器：minimax_h3_latent_upscaler_3d_conv_v1/minimax_h3_latent_upscaler_3d_conv_v1_fp16.safetensors

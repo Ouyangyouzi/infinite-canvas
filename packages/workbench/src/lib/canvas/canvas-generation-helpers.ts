@@ -65,6 +65,7 @@ export function buildGenerationConfig(config: AiConfig, node: ReadonlyCanvasNode
         videoWatermark: node?.metadata?.watermark || config.videoWatermark || defaultConfig.videoWatermark,
         videoMode: node?.metadata?.videoMode || config.videoMode || defaultConfig.videoMode,
         videoPass: node?.metadata?.videoPass || legacyVideoPass(node?.metadata?.model) || config.videoPass || defaultConfig.videoPass,
+        videoContinuation: node?.metadata?.videoContinuation || config.videoContinuation || defaultConfig.videoContinuation,
         audioVoice: node?.metadata?.audioVoice || config.audioVoice || defaultConfig.audioVoice,
         audioFormat: node?.metadata?.audioFormat || config.audioFormat || defaultConfig.audioFormat,
         audioSpeed: node?.metadata?.audioSpeed || config.audioSpeed || defaultConfig.audioSpeed,

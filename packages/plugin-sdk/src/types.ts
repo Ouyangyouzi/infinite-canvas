@@ -368,9 +368,26 @@ export type PluginCanvasEvents = CanvasSessionEvents & {
     "result.applied": { projectId: string; kind: "image" | "video" | "text" | "audio"; nodeIds: readonly string[]; taskId?: string };
 };
 
+export type PluginAgentToolStarted = {
+    id: string;
+    name: string;
+    source: "mcp" | "chat";
+    projectId?: string;
+    startedAt: number;
+};
+
+export type PluginAgentToolFinished = PluginAgentToolStarted & {
+    status: "success" | "error" | "cancelled";
+    finishedAt: number;
+    durationMs: number;
+    errorCode?: string;
+};
+
 export type PluginEvents = PluginCanvasEvents & {
     "model.call.started": ModelCallStarted;
     "model.call.finished": ModelCallFinished;
+    "agent.tool.started": PluginAgentToolStarted;
+    "agent.tool.finished": PluginAgentToolFinished;
 };
 
 /**

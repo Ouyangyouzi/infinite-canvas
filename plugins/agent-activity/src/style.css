@@ -1,0 +1,226 @@
+.agent-activity-panel {
+    position: fixed;
+    top: 66px;
+    right: 18px;
+    z-index: 80;
+    width: min(320px, calc(100vw - 32px));
+    padding: 12px;
+    border: 1px solid color-mix(in srgb, var(--border, #52525b) 82%, transparent);
+    border-radius: 16px;
+    background: color-mix(in srgb, var(--popover, #1f1d1a) 94%, transparent);
+    color: var(--popover-foreground, #f5f5f4);
+    box-shadow: 0 16px 44px rgb(0 0 0 / 22%);
+    backdrop-filter: blur(16px);
+    font-family: ui-sans-serif, system-ui, sans-serif;
+    transition: opacity 180ms ease, transform 180ms ease;
+}
+
+.agent-activity-panel[data-visible="false"] {
+    opacity: 0;
+    transform: translateY(-8px) scale(0.98);
+    pointer-events: none;
+    visibility: hidden;
+}
+
+.agent-activity-header {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    padding: 1px 1px 9px;
+}
+
+.agent-activity-orb {
+    position: relative;
+    width: 9px;
+    height: 9px;
+    flex: 0 0 auto;
+    border-radius: 999px;
+    background: #6fbcff;
+    box-shadow: 0 0 0 4px rgb(111 188 255 / 14%), 0 0 14px rgb(111 188 255 / 70%);
+}
+
+.agent-activity-panel:has(.agent-activity-item[data-status="running"]) .agent-activity-orb::after {
+    content: "";
+    position: absolute;
+    inset: -5px;
+    border: 1px solid rgb(111 188 255 / 55%);
+    border-radius: inherit;
+    animation: agent-activity-pulse 1.2s ease-out infinite;
+}
+
+.agent-activity-heading {
+    display: flex;
+    min-width: 0;
+    flex: 1;
+    flex-direction: column;
+    gap: 2px;
+}
+
+.agent-activity-heading strong {
+    font-size: 12px;
+    font-weight: 700;
+    line-height: 1.25;
+}
+
+.agent-activity-heading span {
+    overflow: hidden;
+    color: color-mix(in srgb, currentColor 56%, transparent);
+    font-size: 10px;
+    line-height: 1.3;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.agent-activity-close {
+    display: grid;
+    width: 23px;
+    height: 23px;
+    flex: 0 0 auto;
+    place-items: center;
+    border: 0;
+    border-radius: 999px;
+    background: transparent;
+    color: inherit;
+    opacity: 0.45;
+    cursor: pointer;
+}
+
+.agent-activity-close:hover {
+    background: color-mix(in srgb, currentColor 10%, transparent);
+    opacity: 0.9;
+}
+
+.agent-activity-close svg {
+    width: 13px;
+    height: 13px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.5;
+    stroke-linecap: round;
+}
+
+.agent-activity-list {
+    display: flex;
+    max-height: 220px;
+    flex-direction: column;
+    gap: 5px;
+    overflow-y: auto;
+}
+
+.agent-activity-item {
+    display: flex;
+    min-width: 0;
+    align-items: flex-start;
+    gap: 8px;
+    padding: 7px 8px;
+    border-radius: 10px;
+    background: color-mix(in srgb, currentColor 5%, transparent);
+}
+
+.agent-activity-state {
+    display: grid;
+    width: 16px;
+    height: 16px;
+    flex: 0 0 auto;
+    place-items: center;
+    margin-top: 1px;
+    border-radius: 999px;
+    color: #6fbcff;
+}
+
+.agent-activity-state svg {
+    width: 13px;
+    height: 13px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.6;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+
+.agent-activity-item[data-status="running"] .agent-activity-state svg {
+    animation: agent-activity-spin 0.9s linear infinite;
+}
+
+.agent-activity-item[data-status="success"] .agent-activity-state {
+    color: #4ed39a;
+}
+
+.agent-activity-item[data-status="error"] .agent-activity-state,
+.agent-activity-item[data-status="cancelled"] .agent-activity-state {
+    color: #ff8e7d;
+}
+
+.agent-activity-copy {
+    display: flex;
+    min-width: 0;
+    flex: 1;
+    flex-direction: column;
+    gap: 2px;
+}
+
+.agent-activity-name {
+    font-size: 11px;
+    font-weight: 650;
+    line-height: 1.3;
+}
+
+.agent-activity-detail {
+    color: color-mix(in srgb, currentColor 56%, transparent);
+    font-size: 10px;
+    font-variant-numeric: tabular-nums;
+    line-height: 1.35;
+}
+
+.agent-activity-focus {
+    position: absolute;
+    inset: -6px;
+    z-index: 63;
+    border: 2px solid #7faeff;
+    border-radius: 30px;
+    box-shadow: 0 0 0 4px rgb(127 174 255 / 13%), 0 0 26px rgb(127 174 255 / 35%);
+    pointer-events: none;
+    animation: agent-activity-focus-pulse 1.2s ease-in-out infinite;
+}
+
+.agent-activity-focus-label {
+    position: absolute;
+    top: 9px;
+    left: 10px;
+    padding: 3px 7px;
+    border: 1px solid rgb(127 174 255 / 42%);
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--canvas-node-panel, #1f1d1a) 88%, transparent);
+    color: var(--canvas-node-text, #f5f5f4);
+    box-shadow: 0 4px 14px rgb(0 0 0 / 20%);
+    font: 700 9px/1.2 ui-sans-serif, system-ui, sans-serif;
+    letter-spacing: 0.02em;
+    white-space: nowrap;
+}
+
+@keyframes agent-activity-pulse {
+    from {
+        opacity: 0.75;
+        transform: scale(0.65);
+    }
+    to {
+        opacity: 0;
+        transform: scale(1.5);
+    }
+}
+
+@keyframes agent-activity-spin {
+    to {
+        transform: rotate(360deg);
+    }
+}
+
+@keyframes agent-activity-focus-pulse {
+    0%,
+    100% {
+        opacity: 0.95;
+    }
+    50% {
+        opacity: 0.58;
+    }
+}

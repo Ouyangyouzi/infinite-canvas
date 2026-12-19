@@ -98,6 +98,8 @@ export function useNodeGeneration(session: CanvasSession, { setDialogNodeId, cap
         session.updateDocument((document) => ({ ...document, nodes: typeof value === "function" ? value(document.nodes) : value }), { source: { kind: "system", id: "generation" }, history: false });
     }, [session]);
     const generationRequestsRef = useRef(new Map<string, CanvasGenerationRequest>());
+    const recoveringTasksRef = useRef(new Set<string>());
+    const recoverOrphansRef = useRef<(nodeId?: string) => void>(() => {});
     const cancelTask = useCallback((signal: AbortSignal) => {
         for (const request of generationRequestsRef.current.values()) if (request.controller.signal === signal) request.controller.abort();
     }, []);
@@ -160,11 +162,13 @@ export function useNodeGeneration(session: CanvasSession, { setDialogNodeId, cap
     const startGenerationRequest = useMemo(() => startNodeGenerationRequest.bind(null, generationRequestsRef.current, session.signal), [session]);
 
     const finishGenerationRequest = useCallback((targetNodeId: string, controller: AbortController) => {
+        const shouldRecover = controller.signal.aborted && controller.signal.reason?.message !== "task-stop" && !session.signal.aborted;
         task.finish(targetNodeId, controller.signal);
         const request = generationRequestsRef.current.get(targetNodeId);
         if (request?.controller !== controller || controller.signal.reason?.message === "task-stop") return false;
         request.release();
         generationRequestsRef.current.delete(targetNodeId);
+        if (shouldRecover) queueMicrotask(() => recoverOrphansRef.current(targetNodeId));
         return true;
     }, []);
 
@@ -320,15 +324,34 @@ export function useNodeGeneration(session: CanvasSession, { setDialogNodeId, cap
 
     useEffect(() => {
         if (models.tasks) {
-            for (const node of nodesRef.current) {
-                const bindings = node.metadata?.tasks?.filter((binding) => isCanvasTaskBinding(projectId, node, binding));
-                if (!bindings?.length) continue;
-                const controller = startGenerationRequest(node.id, bindings[0].sourceId);
-                void task.restore({ ...node, metadata: { ...node.metadata, tasks: bindings } }, controller).catch((error) => {
-                    if (!controller.signal.aborted) toast.error(generationErrorMessage(error), workbenchMessageOptions.error);
-                }).finally(() => finishGenerationRequest(node.id, controller));
-            }
-            return;
+            const recover = (nodeId?: string) => {
+                for (const node of session.getSnapshot().nodes) {
+                    if (nodeId && node.id !== nodeId) continue;
+                    if (generationRequestsRef.current.has(node.id) || recoveringTasksRef.current.has(node.id)) continue;
+                    const bindings = node.metadata?.tasks?.filter((binding) => isCanvasTaskBinding(projectId, node, binding));
+                    if (!bindings?.length) continue;
+                    recoveringTasksRef.current.add(node.id);
+                    const controller = startNodeGenerationRequest(generationRequestsRef.current, session.signal, node.id, bindings[0].sourceId);
+                    void task.restore({ ...node, metadata: { ...node.metadata, tasks: bindings } }, controller).catch((error) => {
+                        if (!controller.signal.aborted) toast.error(generationErrorMessage(error), workbenchMessageOptions.error);
+                    }).finally(() => {
+                        recoveringTasksRef.current.delete(node.id);
+                        finishGenerationRequest(node.id, controller);
+                    });
+                }
+            };
+            recoverOrphansRef.current = recover;
+            recover();
+            const unsubscribe = session.on("document.committed", () => recover());
+            const recoverIfVisible = () => { if (document.visibilityState !== "hidden") recover(); };
+            window.addEventListener("focus", recoverIfVisible);
+            document.addEventListener("visibilitychange", recoverIfVisible);
+            return () => {
+                recoverOrphansRef.current = () => {};
+                unsubscribe();
+                window.removeEventListener("focus", recoverIfVisible);
+                document.removeEventListener("visibilitychange", recoverIfVisible);
+            };
         }
         const recover = () => {
             for (const node of session.getSnapshot().nodes) {
@@ -377,7 +400,7 @@ export function useNodeGeneration(session: CanvasSession, { setDialogNodeId, cap
                 const imageConfig = fixedRatio ? { ...generationConfig, size: computeMediaSize(scale === "auto" ? "2k" : scale, fixedRatio) } : generationConfig;
                 const context = buildNodeGenerationContext(nodeId, nodesRef.current, connectionsRef.current, fullPrompt, commandContext.scope);
                 setRunningNodeId(nodeId);
-                const controller = startGenerationRequest(nodeId, nodeId, nodeId, new AbortController(), AbortSignal.any([commandContext.signal, context.signal]));
+                const controller = startGenerationRequest(nodeId, nodeId, nodeId, new AbortController());
                 generationRequestsRef.current.get(nodeId)!.mediaTarget = { type: sourceNode.type, revision: session.getSnapshot().revision };
                 let accepted = false;
                 try {
@@ -407,7 +430,6 @@ export function useNodeGeneration(session: CanvasSession, { setDialogNodeId, cap
 
             const sourceTextContent = sourceNode.type === CanvasNodeType.Text ? sourceNode.metadata?.content || "" : "";
             const editingTextNode = mode === "text" && Boolean(sourceTextContent);
-            const sourceResource = readNodeResource(sourceNode, "execute", commandContext.scope);
             const generationContext = buildNodeGenerationContext(nodeId, nodesRef.current, connectionsRef.current, editingTextNode ? `请根据要求修改以下文本。\n\n原文：\n${sourceTextContent}\n\n修改要求：\n${prompt}` : prompt, commandContext.scope);
             const webVideoSubmissionId = mode === "video" && !models.tasks ? crypto.randomUUID() : undefined;
             const target = sourceNode.type === mode || mode === "video" && definition?.useBuiltinPanel?.mode === "video" ? sourceNode : createCanvasNode(mode, {
@@ -417,7 +439,7 @@ export function useNodeGeneration(session: CanvasSession, { setDialogNodeId, cap
             const rootId = target.id;
             const effectivePrompt = generationContext.prompt;
             setRunningNodeId(nodeId);
-            const controller = startGenerationRequest(nodeId, nodeId, nodeId, new AbortController(), AbortSignal.any([commandContext.signal, generationContext.signal, ...(sourceResource ? [sourceResource.signal] : [])]));
+            const controller = startGenerationRequest(nodeId, nodeId, nodeId, new AbortController());
             const begin = (metadata: CanvasNodeMetadata) => {
                 const changes = { status: NODE_STATUS_LOADING, errorDetails: undefined, tasks: undefined, prompt: effectivePrompt, composerContent: prompt, ...metadata };
                 if (rootId === nodeId) {
@@ -528,7 +550,7 @@ export function useNodeGeneration(session: CanvasSession, { setDialogNodeId, cap
                     const metadata = {
                         webVideoSubmissionId, webVideoTask: undefined, model: generationConfig.model, size: generationConfig.size,
                         seconds: generationConfig.videoSeconds, vquality: generationConfig.vquality, generateAudio: generationConfig.videoGenerateAudio,
-                        watermark: generationConfig.videoWatermark, videoMode: generationConfig.videoMode, videoPass: generationConfig.videoPass, references: generationReferences(generationContext),
+                        watermark: generationConfig.videoWatermark, videoMode: generationConfig.videoMode, videoPass: generationConfig.videoPass, videoContinuation: generationConfig.videoContinuation, references: generationReferences(generationContext),
                     };
                     begin(metadata);
                     await completeVideoNodeTask(rootId, webVideoSubmissionId, generationConfig, effectivePrompt, generationContext.referenceImages, controller.signal, () => { resultAccepted = true; }, metadata, generationContext.referenceVideos, generationContext.referenceAudios);
@@ -649,7 +671,7 @@ export function useNodeGeneration(session: CanvasSession, { setDialogNodeId, cap
             const retryTarget = resolveNodeRetryTarget(projectId, node, imageId, Boolean(models.tasks));
             if (retryTarget.kind === "tasks") {
                 if (generationRequestsRef.current.has(node.id)) throw new PluginError("PLUGIN_INACTIVE");
-                const controller = startGenerationRequest(node.id, retryTarget.bindings[0].sourceId, node.id, new AbortController(), commandContext.signal);
+                const controller = startGenerationRequest(node.id, retryTarget.bindings[0].sourceId, node.id, new AbortController());
                 try {
                     const restored = await task.restore({ ...node, metadata: { ...node.metadata, tasks: retryTarget.bindings } }, controller, true);
                     controller.signal.throwIfAborted();
@@ -658,7 +680,7 @@ export function useNodeGeneration(session: CanvasSession, { setDialogNodeId, cap
                 return;
             }
             if (retryTarget.kind === "video") {
-                await pollVideoNodeTask(node, false, commandContext.signal);
+                await pollVideoNodeTask(node, false);
                 return;
             }
             if (node.type === CanvasNodeType.Text && !imageId && (node.metadata?.textCount || 1) > 1) {
@@ -693,10 +715,9 @@ export function useNodeGeneration(session: CanvasSession, { setDialogNodeId, cap
             }
             const generationType = savedImageMetadata?.generationType;
             const useReferenceImages = generationType ? generationType === "edit" : Boolean(context?.referenceImages.length);
-            const sourceResource = useReferenceImages && !hasSavedImageMetadata ? readNodeResource(node, "execute", commandContext.scope) : null;
             setRunningNodeId(node.id);
             const webVideoSubmissionId = isVideoNode(node) && !models.tasks ? crypto.randomUUID() : undefined;
-            const controller = startGenerationRequest(node.id, node.id, node.id, new AbortController(), AbortSignal.any([commandContext.signal, ...(context ? [context.signal] : []), ...(sourceResource ? [sourceResource.signal] : [])]));
+            const controller = startGenerationRequest(node.id, node.id, node.id, new AbortController());
             if (!isVideoNode(node) && node.type !== CanvasNodeType.Text && node.type !== CanvasNodeType.Audio) {
                 generationRequestsRef.current.get(node.id)!.mediaTarget = { revision: session.getSnapshot().revision, type: node.type, originType: node.type, slotId: imageId };
             }

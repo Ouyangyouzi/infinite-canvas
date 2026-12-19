@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
-import { ModelExecutionError, type LocalModelRequest, type ModelTaskTarget, type ModelTask, type ModelErrorCode } from "@infinite-canvas/shared/model-http";
+import { ModelExecutionError, type LocalModelRequest, type ModelCancelRequest, type ModelTaskTarget, type ModelTask, type ModelErrorCode } from "@infinite-canvas/shared/model-http";
 import type { ModelCallUpstream } from "@infinite-canvas/shared/model-calls";
 import type { FsStorage } from "../storage/fs-storage.js";
 import { logger } from "../utils/logger.js";
@@ -9,6 +9,24 @@ import { executeModel, type RemoteVideo } from "./execute.js";
 
 type TaskRecord = { snapshot: ModelTask; fingerprint: string; remote?: RemoteVideo };
 type Worker = { controller: AbortController; started: Promise<void>; done: Promise<void> };
+
+async function postCancel(request: { url: string; body?: unknown }) {
+    try {
+        const response = await fetch(request.url, {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify(request.body ?? {}),
+        });
+        return response.ok;
+    } catch {
+        return false;
+    }
+}
+
+async function cancelRemoteTask(request: ModelCancelRequest) {
+    if (await postCancel(request)) return;
+    for (const fallback of request.fallbacks ?? []) await postCancel(fallback);
+}
 
 /** 页面展示用的错误码与模型服务说明。 */
 export function modelErrorInfo(error: unknown): { code: ModelErrorCode; message?: string } {
@@ -95,17 +113,35 @@ export class ModelTasks {
                 });
                 void pendingWrite.catch(() => {});
             };
+            let pendingProgress: number | undefined;
+            let progressTimer: ReturnType<typeof setTimeout> | undefined;
+            const flushProgress = () => {
+                progressTimer = undefined;
+                const progress = pendingProgress;
+                if (progress === undefined || signal.aborted || record.snapshot.status !== "running") return;
+                if (record.snapshot.progress !== undefined && progress <= record.snapshot.progress) return;
+                pendingWrite = pendingWrite.then(async () => {
+                    if (signal.aborted || record.snapshot.status !== "running") return;
+                    if (record.snapshot.progress !== undefined && progress <= record.snapshot.progress) return;
+                    await save({ progress: Math.round(progress * 10) / 10 });
+                }).catch(() => undefined);
+            };
+            const onProgress = (progress: number) => {
+                if (!Number.isFinite(progress)) return;
+                pendingProgress = Math.max(pendingProgress ?? 0, Math.min(99, progress));
+                if (progressTimer === undefined) progressTimer = setTimeout(flushProgress, 500);
+            };
             try {
                 await started;
                 if (request) {
-                    const result = await executeModel(this.storage, request, signal, onText, { taskId, onUpstream: (entry) => upstream.push(entry) });
+                    const result = await executeModel(this.storage, request, signal, onText, { taskId, onUpstream: (entry) => upstream.push(entry), onProgress });
                     await pendingWrite;
                     if (typeof result === "object" && "upstreamId" in result) {
                         record.remote = result;
                         await save({ upstream });
                     } else {
                         if (typeof result === "object" && "pending" in result) throw new ModelExecutionError("MODEL_RESULT_MISSING");
-                        await save({ status: "completed", result, upstream });
+                        await save({ status: "completed", result, upstream, progress: 100 });
                         return;
                     }
                 }
@@ -114,13 +150,14 @@ export class ModelTasks {
                     signal.throwIfAborted();
                     const result = await executeModel(this.storage, { action: "video-query", call: remote.call }, signal, onText, { taskId, remote });
                     if (typeof result === "object" && "collection" in result) {
-                        await save({ status: "completed", result });
+                        await save({ status: "completed", result, progress: 100 });
                         return;
                     }
                     if (attempt < 119) await delay(2500, undefined, { signal });
                 }
                 await save({ status: "paused", code: "MODEL_TASK_PAUSED" });
             } catch (error) {
+                if (progressTimer !== undefined) clearTimeout(progressTimer);
                 await pendingWrite.catch(() => {});
                 if (signal.aborted) {
                     if (this.closing && record.remote) return;
@@ -130,6 +167,8 @@ export class ModelTasks {
                     const pauseCode = code === "MODEL_VIDEO_CONNECTION_CHANGED" || code === "MODEL_LOCAL_VIDEO_CONNECTION_UNVERIFIED" ? code : "MODEL_TASK_PAUSED";
                     await save(record.remote && code !== "MODEL_TASK_FAILED" ? { status: "paused", code: pauseCode, message: undefined } : { status: "failed", code, message, ...(request && { upstream }) });
                 }
+            } finally {
+                if (progressTimer !== undefined) clearTimeout(progressTimer);
             }
         };
         const done = run().catch((error) => {
@@ -182,9 +221,11 @@ export class ModelTasks {
     async cancel(taskId: string) {
         await this.ready;
         await this.opening.get(taskId);
+        const record = await this.storage.read<TaskRecord>("task", taskId);
+        const remoteCancel = record?.value?.remote?.cancel ? cancelRemoteTask(record.value.remote.cancel) : undefined;
         const worker = this.workers.get(taskId);
         worker?.controller.abort();
-        await worker?.done;
+        await Promise.all([worker?.done, remoteCancel]);
     }
 
     async close() {

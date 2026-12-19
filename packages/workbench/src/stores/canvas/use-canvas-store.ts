@@ -85,6 +85,10 @@ export function createCanvasStore(projects: StorageAdapter["projects"], preferen
     function pendingLocal(id: string) {
         return dirty.has(id) || pending.has(id) || dirtyPreferences.has(id) || pendingPreferences.has(id) || deletionTargets.has(id) || pendingDeletions.has(id) || discarding.has(id) || !!store.getState().projectDeletions[id];
     }
+    function runningGeneration(id: string) {
+        const project = store.getState().projects.find((item) => item.id === id);
+        return Boolean(project?.nodes.some((node) => node.metadata?.tasks?.length || node.metadata?.status === "loading"));
+    }
     function stale(id: string, read: number) {
         return fullRead > read || (latest.get(id) ?? 0) > read;
     }
@@ -280,7 +284,7 @@ export function createCanvasStore(projects: StorageAdapter["projects"], preferen
             if (discard) throw new StorageError("STORAGE_UNAVAILABLE");
             return;
         }
-        if (!discard && pendingLocal(id)) return;
+        if (!discard && (pendingLocal(id) || runningGeneration(id))) return;
         const read = ++sequence;
         latest.set(id, read);
         if (discard) {
@@ -326,7 +330,7 @@ export function createCanvasStore(projects: StorageAdapter["projects"], preferen
         refreshStatus(id);
     }
     async function refreshExternal(id: string) {
-        if (pendingLocal(id)) { externalChanges.add(id); return; }
+        if (pendingLocal(id) || runningGeneration(id)) { externalChanges.add(id); return; }
         externalChanges.delete(id);
         try { await refreshDocument(id, false); }
         catch { store.setState({ loadError: "暂时无法读取其他页面的修改，请稍后重试。" }); }

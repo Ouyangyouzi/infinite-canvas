@@ -1,6 +1,6 @@
 {
   "name": "Tela-H3",
   "description": "Tela-H3 video node for Infinite Canvas, upgraded to official ComfyUI-Mie-Tela V2 workflows. Supports text-to-video, first/last-frame image-to-video, reference-to-video, one-pass and two-pass upscale.",
-  "version": "2.4.5",
+  "version": "2.4.6",
   "author": "MieMieeeee / Infinite Canvas"
 }

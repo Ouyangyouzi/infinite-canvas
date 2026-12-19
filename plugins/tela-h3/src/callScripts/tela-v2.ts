@@ -150,7 +150,7 @@ function createMain(workflowSet: Record<"text" | "frames" | "reference", Workflo
             class_type: "MiniMaxH3LatentUpscaleWithModel",
             inputs: {
                 model: ["8", 0],
-                samples: [firstSampler, isReference ? 2 : 3],
+                samples: [firstSampler, 3],
                 width,
                 height,
             },

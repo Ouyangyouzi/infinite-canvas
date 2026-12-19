@@ -225,6 +225,7 @@ test("参考生视频二采动态上传图片、视频、音频并同时送入�
     assert.equal(workflow["3"].inputs.height, 512);
     assert.equal(workflow["9b"].inputs.width, 1280);
     assert.equal(workflow["9b"].inputs.height, 736);
+    assert.deepEqual(workflow["9b"].inputs.samples, ["57", 3]);
     assert.deepEqual(workflow["46"].inputs.images, ["70", 2]);
     assert.deepEqual(workflow["46"].inputs.audio, ["57", 1]);
 });

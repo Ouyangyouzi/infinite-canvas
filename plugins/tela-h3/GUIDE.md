@@ -2,6 +2,8 @@
 
 当前插件已升级到官方 V2 工作流。模型、LoRA、VAE、参考节点和二采参数均按 V2 工作流配置。
 
+v2.4.6：适配 ComfyUI-Mie-Tela 0.24.4 / Tela v0.5.25；修复参考生视频二采把图像输出误接为 Latent 放大输入的问题（改用 AV Latent 输出端口）。
+
 ## 下载源
 - 原作者夸克网盘：https://pan.quark.cn/s/59bafd8bf39d#/list/share/1e5981fb68a34b3bae853573a4f35482
 - 分享目录：工作流集 / B站视频：Tela_MiniMax-H3
